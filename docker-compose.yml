@@ -21,6 +21,7 @@ x-servicio-java: &servicio-java
 x-entorno-java: &entorno-java
   DB_URL: jdbc:postgresql://postgres:5432/tav
   SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local,demo}
+  JWT_INTERNO_SECRET: ${JWT_INTERNO_SECRET:?falta JWT_INTERNO_SECRET - ejecuta scripts/generar-env.sh}
 
 services:
   postgres:
@@ -116,6 +117,10 @@ services:
       PORT: 3000
       NODE_ENV: production
       TZ: America/Santiago
+      JWT_SESION_SECRET: ${JWT_SESION_SECRET:?falta JWT_SESION_SECRET - ejecuta scripts/generar-env.sh}
+      JWT_INTERNO_SECRET: ${JWT_INTERNO_SECRET:?falta JWT_INTERNO_SECRET - ejecuta scripts/generar-env.sh}
+      # Local sin HTTPS: la cookie no puede ser Secure. En un despliegue real, true.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     depends_on:
       ms-usuarios: { condition: service_healthy }
       ms-operaciones: { condition: service_healthy }

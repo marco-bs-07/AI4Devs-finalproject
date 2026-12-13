@@ -37,3 +37,14 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+tav:
+  seguridad:
+    jwt-interno:
+      # Secreto compartido con el BFF (ADR-0003). Sin él, el servicio no arranca.
+      secreto: ${JWT_INTERNO_SECRET:}
+
+logging:
+  pattern:
+    # correlation-id propagado por el BFF (FiltroCorrelationId de tav-comun)
+    correlation: "[%X{correlationId:-}] "

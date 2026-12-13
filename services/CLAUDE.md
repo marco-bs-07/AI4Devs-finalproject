@@ -29,13 +29,15 @@ Paquete raíz `cl.bancoaustral.tav.<servicio>` (sin guiones: `msoperaciones`, `s
 - Montos en `long` (pesos). Fechas con `LocalDate`/`Instant` y el `Clock` inyectado. Nunca `now()` sin `Clock`.
 - Inyección por constructor. Sin `@Autowired` en campos.
 - Validación con Bean Validation en los DTOs **y** invariantes en el dominio (los value objects se validan en su constructor).
-- Logs con SLF4J, estructurados. El `correlation-id` viene del header `X-Correlation-Id` y va al MDC. Nunca se loguean secretos, TOTP ni cuentas completas.
+- Logs con SLF4J, estructurados. El `correlation-id` viene del header `X-Correlation-Id` y va al MDC (lo hace `FiltroCorrelationId` de `tav-comun`; patrón `logging.pattern.correlation`). Nunca se loguean secretos, TOTP ni cuentas completas.
 
 ## API y errores
 - Rutas y payloads exactamente como en readme §2.2 (internos) y §4.
 - Errores en **RFC 7807** (`application/problem+json`, readme §4): `ProblemDetail` de Spring con las propiedades extra `codigo` (código de negocio, por ejemplo `FECHA_NO_HABIL`) y `errores[]` (`{campo, codigo}`) para las validaciones. Se mapean en el `@RestControllerAdvice`.
-- Los servicios solo aceptan peticiones con un **JWT interno** válido (`Authorization: Bearer`), emitido por el BFF. Un filtro en `config` lo valida y expone el contexto `{usuarioId, rut, empresaId, tipo, funcionalidades}`.
-  - Excepción: `/actuator/health`.
+- Los servicios solo aceptan peticiones con un **JWT interno** válido (`Authorization: Bearer`), emitido por el BFF. Lo valida la librería común **`tav-comun`** (ADR-0003), que todos los servicios declaran como dependencia: su autoconfiguración registra el filtro y un resolver que inyecta `ContextoUsuario` (`{usuarioId, rut, empresaId, tipo, funcionalidades}`) como parámetro del controller.
+  - El token de servicio del BFF (`sub=bff`) es fail-closed: solo vale en las rutas listadas en `tav.seguridad.jwt-interno.rutas-token-servicio` (hoy solo `POST /usuarios/autenticar`, en ms-usuarios). Un endpoint nuevo que necesite el token de servicio se agrega a esa lista explícitamente.
+  - Los errores comunes (`ErrorApi`, `Problemas`, `ManejadorErroresComun`) también vienen de `tav-comun`. Cada servicio agrega sus propios `@RestControllerAdvice`, con más prioridad.
+  - Rutas sin token: solo `/actuator/health`, `/actuator/health/liveness` y `/actuator/health/readiness`, por coincidencia exacta.
 - La autorización por funcionalidad **se vuelve a validar** en el servicio.
 - springdoc activo, con anotaciones `@Operation` en los endpoints nuevos.
 

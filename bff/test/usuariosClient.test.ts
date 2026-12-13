@@ -1,0 +1,150 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import jwt from 'jsonwebtoken';
+import { crearUsuariosClient } from '../src/clients/usuariosClient';
+import { ProblemaHttp } from '../src/domain/problema';
+import { crearFirmadorJwtInterno } from '../src/seguridad/jwtInterno';
+import { ANA, SECRETO_INTERNO, relojManual } from './soporte';
+
+type Manejador = (req: IncomingMessage, cuerpo: string, res: ServerResponse) => void;
+
+let srv: Server | undefined;
+afterEach(() => new Promise<void>((r) => (srv ? srv.close(() => r()) : r())));
+
+function servidor(manejar: Manejador): Promise<string> {
+  return new Promise((resolve) => {
+    srv = createServer((req, res) => {
+      let cuerpo = '';
+      req.on('data', (c) => (cuerpo += c));
+      req.on('end', () => manejar(req, cuerpo, res));
+    });
+    srv.listen(0, '127.0.0.1', () =>
+      resolve(`http://127.0.0.1:${(srv!.address() as AddressInfo).port}`),
+    );
+  });
+}
+
+const { reloj } = relojManual(new Date());
+const firmador = crearFirmadorJwtInterno(SECRETO_INTERNO, reloj);
+const verificar = (auth: string | undefined) =>
+  jwt.verify(auth!.replace('Bearer ', ''), SECRETO_INTERNO, {
+    algorithms: ['HS256'],
+    issuer: 'tav-bff',
+    audience: 'tav-servicios',
+  }) as jwt.JwtPayload;
+
+describe('usuariosClient', () => {
+  it('autenticar envía un token de servicio y el body con RUT y contraseña', async () => {
+    let claims: jwt.JwtPayload | undefined;
+    let body: unknown;
+    const url = await servidor((req, cuerpo, res) => {
+      claims = verificar(req.headers.authorization);
+      body = JSON.parse(cuerpo);
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(ANA));
+    });
+
+    const usuario = await crearUsuariosClient(url, firmador, 1000).autenticar('12345678-5', 'x');
+
+    expect(usuario).toEqual(ANA);
+    expect(claims?.sub).toBe('bff');
+    expect(claims?.rut).toBeUndefined();
+    expect(claims!.exp! - claims!.iat!).toBe(60);
+    expect(body).toEqual({ rut: '12345678-5', password: 'x' });
+  });
+
+  it('empresas envía un token de usuario con su id y RUT', async () => {
+    let claims: jwt.JwtPayload | undefined;
+    let ruta: string | undefined;
+    const url = await servidor((req, _c, res) => {
+      claims = verificar(req.headers.authorization);
+      ruta = req.url;
+      res.writeHead(200).end('[]');
+    });
+
+    await crearUsuariosClient(url, firmador, 1000).empresas(ANA);
+
+    expect(ruta).toBe('/usuarios/a-1/empresas');
+    expect(claims?.sub).toBe('a-1');
+    expect(claims?.rut).toBe('12345678-5');
+  });
+
+  it('401 CREDENCIALES_INVALIDAS de ms-usuarios → null', async () => {
+    const url = await servidor((_r, _c, res) =>
+      res.writeHead(401).end(JSON.stringify({ status: 401, codigo: 'CREDENCIALES_INVALIDAS' })),
+    );
+    await expect(
+      crearUsuariosClient(url, firmador, 1000).autenticar('1-9', 'x'),
+    ).resolves.toBeNull();
+  });
+
+  it.each([
+    ['TOKEN_INTERNO_INVALIDO (secretos distintos)', { codigo: 'TOKEN_INTERNO_INVALIDO' }],
+    ['sin código', {}],
+  ])('otro 401 de ms-usuarios (%s) → 503, nunca "clave incorrecta"', async (_c, cuerpo) => {
+    const url = await servidor((_r, _c2, res) => res.writeHead(401).end(JSON.stringify(cuerpo)));
+    const error = await crearUsuariosClient(url, firmador, 1000)
+      .autenticar('1-9', 'x')
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(ProblemaHttp);
+    expect(error.problema).toMatchObject({ status: 503, codigo: 'SERVICIO_NO_DISPONIBLE' });
+    expect(error.causa).toContain('401');
+  });
+
+  it('propaga el X-Correlation-Id de la petición en curso', async () => {
+    let recibido: string | undefined;
+    const url = await servidor((req, _c, res) => {
+      recibido = req.headers['x-correlation-id'] as string;
+      res.writeHead(200).end(JSON.stringify(ANA));
+    });
+
+    await crearUsuariosClient(url, firmador, 1000, () => 'abc12345-correlacion').autenticar(
+      '1-9',
+      'x',
+    );
+
+    expect(recibido).toBe('abc12345-correlacion');
+  });
+
+  it('400 con problema RFC 7807 se reenvía tal cual', async () => {
+    const url = await servidor((_r, _c, res) =>
+      res
+        .writeHead(400)
+        .end(JSON.stringify({ status: 400, codigo: 'SOLICITUD_INVALIDA', title: 'x', type: 't' })),
+    );
+    await expect(
+      crearUsuariosClient(url, firmador, 1000).autenticar('1-9', 'x'),
+    ).rejects.toMatchObject({
+      problema: { status: 400, codigo: 'SOLICITUD_INVALIDA' },
+    });
+  });
+
+  it.each([
+    ['500', (res: ServerResponse) => res.writeHead(500).end('{}')],
+    ['403', (res: ServerResponse) => res.writeHead(403).end('{}')],
+  ])('%s → 503 SERVICIO_NO_DISPONIBLE', async (_c, responder) => {
+    const url = await servidor((_r, _b, res) => responder(res));
+    const error = await crearUsuariosClient(url, firmador, 1000)
+      .empresas(ANA)
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(ProblemaHttp);
+    expect(error.problema).toMatchObject({ status: 503, codigo: 'SERVICIO_NO_DISPONIBLE' });
+  });
+
+  it('timeout → 503', async () => {
+    const url = await servidor((_r, _c, res) =>
+      setTimeout(() => res.writeHead(200).end('[]'), 400),
+    );
+    const error = await crearUsuariosClient(url, firmador, 100)
+      .empresas(ANA)
+      .catch((e) => e);
+    expect(error.problema.status).toBe(503);
+    srv?.closeAllConnections();
+  });
+
+  it('servicio caído → 503', async () => {
+    const error = await crearUsuariosClient('http://127.0.0.1:1', firmador, 500)
+      .autenticar('1-9', 'x')
+      .catch((e) => e);
+    expect(error.problema.status).toBe(503);
+  });
+});

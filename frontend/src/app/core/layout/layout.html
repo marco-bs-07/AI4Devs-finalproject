@@ -1,0 +1,30 @@
+<header>
+  <mat-toolbar color="primary">
+    <span>Banco Austral · Empresas</span>
+    <span class="espacio"></span>
+    @if (sesion(); as s) {
+      <span class="empresa">{{ s.empresaActiva.razonSocial }}</span>
+      <span class="usuario">{{ s.usuario.nombre }}</span>
+    }
+    <button mat-button type="button" (click)="cerrarSesion()">Cerrar sesión</button>
+  </mat-toolbar>
+</header>
+
+<div class="cuerpo">
+  <nav aria-label="Menú principal">
+    @if (opciones().length > 0) {
+      <mat-nav-list>
+        @for (opcion of opciones(); track opcion.ruta) {
+          <a mat-list-item [routerLink]="opcion.ruta" routerLinkActive="activo">{{
+            opcion.etiqueta
+          }}</a>
+        }
+      </mat-nav-list>
+    } @else {
+      <p class="sin-funcionalidades">No tiene funcionalidades habilitadas en esta empresa</p>
+    }
+  </nav>
+  <main>
+    <router-outlet />
+  </main>
+</div>

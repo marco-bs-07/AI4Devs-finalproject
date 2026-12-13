@@ -1,9 +1,50 @@
-import { Routes } from '@angular/router';
+import type { Routes } from '@angular/router';
+import { funcionalidadGuard, invitadoGuard, sesionGuard } from './core/auth/guards';
+
+const enConstruccion = () =>
+  import('./features/en-construccion/en-construccion').then((m) => m.EnConstruccion);
 
 export const routes: Routes = [
   {
+    path: 'login',
+    canActivate: [invitadoGuard],
+    loadComponent: () => import('./features/auth/login/login').then((m) => m.Login),
+  },
+  {
     path: '',
-    loadComponent: () => import('./features/inicio/inicio').then((m) => m.Inicio),
+    canActivate: [sesionGuard],
+    loadComponent: () => import('./core/layout/layout').then((m) => m.Layout),
+    children: [
+      { path: '', loadComponent: () => import('./features/inicio/inicio').then((m) => m.Inicio) },
+      {
+        path: 'registro',
+        canActivate: [funcionalidadGuard('REGISTRAR')],
+        loadComponent: enConstruccion,
+        data: { titulo: 'Registrar transferencia' },
+      },
+      {
+        path: 'firma',
+        canActivate: [funcionalidadGuard('FIRMAR')],
+        loadComponent: enConstruccion,
+        data: { titulo: 'Firmar operaciones' },
+      },
+      {
+        path: 'liberacion',
+        canActivate: [funcionalidadGuard('LIBERAR')],
+        loadComponent: enConstruccion,
+        data: { titulo: 'Liberar operaciones' },
+      },
+      {
+        path: 'consulta',
+        canActivate: [funcionalidadGuard('CONSULTAR')],
+        loadComponent: enConstruccion,
+        data: { titulo: 'Consultar operaciones' },
+      },
+      {
+        path: 'estado',
+        loadComponent: () => import('./features/estado/estado').then((m) => m.Estado),
+      },
+    ],
   },
   { path: '**', redirectTo: '' },
 ];

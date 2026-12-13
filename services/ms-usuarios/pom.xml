@@ -14,6 +14,18 @@
     <name>ms-usuarios</name>
     <description>Identidad, empresas, funcionalidades y TOTP</description>
 
+    <dependencies>
+        <dependency>
+            <groupId>cl.bancoaustral.tav</groupId>
+            <artifactId>tav-comun</artifactId>
+        </dependency>
+        <!-- Solo el hash bcrypt (sin Spring Security web: la autorización la hace tav-comun) -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+        </dependency>
+    </dependencies>
+
     <build>
         <finalName>app</finalName>
         <plugins>

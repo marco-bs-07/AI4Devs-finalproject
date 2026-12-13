@@ -1,0 +1,42 @@
+<div class="contenedor">
+  <mat-card appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>Banco Austral · Empresas</mat-card-title>
+      <mat-card-subtitle>Transferencias de Alto Valor</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content>
+      <form [formGroup]="form" (ngSubmit)="ingresar()" novalidate>
+        <mat-form-field appearance="outline">
+          <mat-label>RUT</mat-label>
+          <input
+            matInput
+            formControlName="rut"
+            autocomplete="username"
+            placeholder="12.345.678-5"
+          />
+          @if (form.controls.rut.hasError('rut')) {
+            <mat-error>RUT inválido</mat-error>
+          }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Contraseña</mat-label>
+          <input
+            matInput
+            type="password"
+            formControlName="password"
+            autocomplete="current-password"
+          />
+        </mat-form-field>
+
+        @if (error(); as mensaje) {
+          <p class="error" role="alert">{{ mensaje }}</p>
+        }
+
+        <button mat-flat-button type="submit" [disabled]="form.invalid || enviando()">
+          Ingresar
+        </button>
+      </form>
+    </mat-card-content>
+  </mat-card>
+</div>

@@ -22,14 +22,16 @@ src/
 - **Errores** en **RFC 7807** (`application/problem+json`, readme §4): `{type, title, status, detail, codigo, errores?: [{campo, codigo}]}`. El BFF reenvía tal cual los problemas de los microservicios y genera los suyos con el mismo formato.
 - **Validación** de todo body/query/params con `zod` en la ruta. Si es inválido: 400 con `codigo: "SOLICITUD_INVALIDA"` y `errores[]` por campo.
 - **Sesión:**
-  - JWT HS256 en la cookie `tav_sesion` (`httpOnly`, `SameSite=Strict`, `Secure` salvo en el entorno local, path `/`);
-  - 15 min de inactividad, renovada en cada petición.
+  - JWT HS256 en la cookie `TAV_SESSION` (`httpOnly`, `SameSite=Strict`, `Secure` según `COOKIE_SECURE`, path `/`), con `iss`/`aud` `tav-portal`. Lo gestiona `seguridad/gestorSesion.ts`;
+  - 15 min de inactividad, renovada en cada petición (`requiereSesion`), con un tope absoluto de 8 h desde el login.
+  - Sin estado: el logout borra la cookie, pero no la revoca (riesgo aceptado en la spec de HU-01).
   - El token **nunca** va en el body ni en JS.
 - **Empresa activa:** vive en la sesión (claim). En la entrega 2 se usa la versión mínima: la primera empresa del usuario.
 - **Autorización:** `autorizar('REGISTRAR')` comprueba la funcionalidad en la empresa activa. Firmar exige además `tipo === 'APODERADO'`.
   - Sin sesión → 401 `NO_AUTENTICADO`.
   - Sin funcionalidad → 403 `SIN_FUNCIONALIDAD`.
-- **JWT interno:** por cada llamada a un microservicio se firma un token corto (60 s) con `{usuarioId, rut, empresaId, tipo, funcionalidades}` y se envía como `Authorization: Bearer`. Se propaga `X-Correlation-Id`.
+- **Hora:** siempre con el `Reloj` inyectable (`domain/reloj.ts`), nunca `Date.now()` directo en la lógica.
+- **JWT interno:** `seguridad/jwtInterno.ts`. Por cada llamada a un microservicio se firma un token corto (60 s) con `{usuarioId, rut, empresaId, tipo, funcionalidades}` y se envía como `Authorization: Bearer`. Se propaga `X-Correlation-Id`.
 - **Clientes:** `fetch` nativo con `AbortSignal.timeout(3000)`.
   - Los problemas RFC 7807 del servicio se reenvían con su `status`.
   - Un timeout o caída → 503 `SERVICIO_NO_DISPONIBLE`.

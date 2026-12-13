@@ -14,6 +14,13 @@
     <name>ms-feriados</name>
     <description>Feriados legales y regla de día hábil</description>
 
+    <dependencies>
+        <dependency>
+            <groupId>cl.bancoaustral.tav</groupId>
+            <artifactId>tav-comun</artifactId>
+        </dependency>
+    </dependencies>
+
     <build>
         <finalName>app</finalName>
         <plugins>

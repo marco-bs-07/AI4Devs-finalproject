@@ -14,6 +14,13 @@
     <name>sim-firmas-poderes</name>
     <description>Simulador de Firmas, Sociedades y Poderes</description>
 
+    <dependencies>
+        <dependency>
+            <groupId>cl.bancoaustral.tav</groupId>
+            <artifactId>tav-comun</artifactId>
+        </dependency>
+    </dependencies>
+
     <build>
         <finalName>app</finalName>
         <plugins>

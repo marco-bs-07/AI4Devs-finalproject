@@ -17,6 +17,16 @@ export const noEncontrado: RequestHandler = (req, res) => {
 export function manejadorErrores(log: Logger): ErrorRequestHandler {
   return (err, _req, res, _next) => {
     if (err instanceof ProblemaHttp) {
+      if (err.problema.status >= 500) {
+        log.error(
+          {
+            codigo: err.problema.codigo,
+            causa: err.causa,
+            correlationId: res.locals.correlationId,
+          },
+          'falla de un servicio',
+        );
+      }
       res.status(err.problema.status).type(TIPO).json(err.problema);
       return;
     }
@@ -24,7 +34,11 @@ export function manejadorErrores(log: Logger): ErrorRequestHandler {
       res
         .status(400)
         .type(TIPO)
-        .json(problema(400, 'SOLICITUD_INVALIDA', 'JSON mal formado'));
+        .json(
+          problema(400, 'SOLICITUD_INVALIDA', 'JSON mal formado', 'Revise el cuerpo', [
+            { campo: 'body', codigo: 'VALOR_INVALIDO' },
+          ]),
+        );
       return;
     }
     log.error({ err, correlationId: res.locals.correlationId }, 'error no controlado');

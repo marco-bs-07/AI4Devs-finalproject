@@ -14,7 +14,11 @@ export interface Problema {
 }
 
 export class ProblemaHttp extends Error {
-  constructor(public readonly problema: Problema) {
+  /** `causa`: detalle técnico solo para el log (nunca se envía al cliente). */
+  constructor(
+    public readonly problema: Problema,
+    public readonly causa?: string,
+  ) {
     super(problema.detail ?? problema.title);
   }
 }
