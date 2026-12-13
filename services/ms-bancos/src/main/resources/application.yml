@@ -1,0 +1,39 @@
+server:
+  port: ${PORT:8084}
+
+spring:
+  application:
+    name: ms-bancos
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/tav}
+    username: ${DB_USER:bancos}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: bancos
+        jdbc:
+          time_zone: America/Santiago
+  flyway:
+    schemas: bancos
+    default-schema: bancos
+    locations: classpath:db/migration
+  jackson:
+    time-zone: America/Santiago
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

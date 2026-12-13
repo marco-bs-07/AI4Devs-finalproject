@@ -45,14 +45,12 @@ Si el servicio no está en esta tabla, hace falta un ADR y la aprobación de Mar
    - `db/migration/V1__esquema_inicial.sql` con las tablas del readme §3 que pertenezcan al servicio;
    - datos semilla en `db/seed/` vía `spring.flyway.locations` (perfiles `local`/`demo`).
 6. **Errores:** `@RestControllerAdvice` con `ProblemDetail` RFC 7807 más `codigo` y `errores[]` (readme §4).
-7. **Dockerfile** multi-stage:
-   - build con `maven:3.9-eclipse-temurin-25` (contexto `services/`, para que vea el parent);
-   - runtime con `eclipse-temurin:25-jre` (o distroless) y `-XX:MaxRAMPercentage=75`.
+7. **Imagen:** no se crea un Dockerfile propio. Se usa el común `services/Dockerfile` con `--build-arg SERVICIO=<nombre>` (multi-stage: Maven + JDK 25 → `eclipse-temurin:25-jre-alpine`, usuario no root, `MaxRAMPercentage=75`).
 8. **docker-compose.yml:**
-   - el servicio en la red `tav-net`, **sin publicar puertos**;
-   - `depends_on: postgres: condition: service_healthy`;
-   - healthcheck contra `/actuator/health`.
-9. **db/init:** crear el schema y el usuario del servicio, con permisos solo sobre su schema.
+   - heredar el ancla `*servicio-java` (red `tav-net`, sin publicar puertos, `depends_on` postgres healthy, healthcheck `/actuator/health`);
+   - `PORT`, `DB_USER` y `DB_PASSWORD`;
+   - publicar el puerto solo en `docker-compose.dev.yml`.
+9. **db/init/01-schemas.sh:** agregar `crear <schema> "$DB_PASSWORD_<SCHEMA>"`, la variable en `.env.example` y en el servicio `postgres` del compose.
 10. **Tests mínimos:**
     - `<Servicio>ApplicationIT` con Testcontainers: el contexto levanta y Flyway aplica las migraciones;
     - un test unitario de ejemplo en `domain`.
