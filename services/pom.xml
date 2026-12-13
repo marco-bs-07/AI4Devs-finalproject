@@ -18,6 +18,7 @@
     <name>Transferencias de Alto Valor - servicios</name>
 
     <modules>
+        <module>tav-comun</module>
         <module>ms-usuarios</module>
         <module>ms-operaciones</module>
         <module>ms-feriados</module>
@@ -30,6 +31,7 @@
         <java.version>25</java.version>
         <springdoc.version>2.8.17</springdoc.version>
         <wiremock.version>3.13.1</wiremock.version>
+        <nimbus-jose-jwt.version>10.11.1</nimbus-jose-jwt.version>
     </properties>
 
     <!-- Dependencias comunes a todos los servicios (skill nuevo-microservicio) -->
@@ -93,6 +95,11 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>cl.bancoaustral.tav</groupId>
+                <artifactId>tav-comun</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.wiremock</groupId>
                 <artifactId>wiremock-standalone</artifactId>

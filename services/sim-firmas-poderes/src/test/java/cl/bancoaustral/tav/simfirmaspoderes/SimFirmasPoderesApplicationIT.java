@@ -45,6 +45,7 @@ class SimFirmasPoderesApplicationIT {
         registro.add("spring.datasource.url", postgres::getJdbcUrl);
         registro.add("spring.datasource.username", () -> "poderes");
         registro.add("spring.datasource.password", () -> CLAVE);
+        registro.add("tav.seguridad.jwt-interno.secreto", () -> "secreto-jwt-interno-solo-para-tests-32b");
     }
 
     @Autowired
@@ -72,6 +73,13 @@ class SimFirmasPoderesApplicationIT {
                 .rootCause().hasMessageContaining("permission denied for schema usuarios");
         assertThatThrownBy(() -> jdbc.execute("create table public.intruso (id int)"))
                 .rootCause().hasMessageContaining("permission denied for schema public");
+    }
+
+    @Test
+    void sinTokenInternoResponde401() {
+        var respuesta = http.getForEntity("/cualquier-ruta", String.class);
+        assertThat(respuesta.getStatusCode().value()).isEqualTo(401);
+        assertThat(respuesta.getBody()).contains("TOKEN_INTERNO_INVALIDO");
     }
 
     @Test
