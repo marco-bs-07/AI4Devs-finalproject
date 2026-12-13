@@ -1,6 +1,7 @@
 import pino from 'pino';
 import { crearApp } from './app';
 import { crearVerificadorHttp } from './clients/saludClient';
+import { crearCatalogosClient } from './clients/catalogosClient';
 import { crearUsuariosClient } from './clients/usuariosClient';
 import { correlationIdActual } from './middlewares/correlationId';
 import { cargarConfig, urlsServicios } from './config';
@@ -18,6 +19,12 @@ const app = crearApp({
   verificarServicio: crearVerificadorHttp(config.TIMEOUT_SERVICIOS_MS),
   usuarios: crearUsuariosClient(
     config.MS_USUARIOS_URL,
+    firmador,
+    config.TIMEOUT_SERVICIOS_MS,
+    correlationIdActual,
+  ),
+  catalogos: crearCatalogosClient(
+    { feriados: config.MS_FERIADOS_URL, bancos: config.MS_BANCOS_URL },
     firmador,
     config.TIMEOUT_SERVICIOS_MS,
     correlationIdActual,
