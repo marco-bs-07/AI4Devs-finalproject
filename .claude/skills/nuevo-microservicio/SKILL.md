@@ -44,7 +44,7 @@ Si el servicio no está en esta tabla, hace falta un ADR y la aprobación de Mar
 5. **Migraciones:**
    - `db/migration/V1__esquema_inicial.sql` con las tablas del readme §3 que pertenezcan al servicio;
    - datos semilla en `db/seed/` vía `spring.flyway.locations` (perfiles `local`/`demo`).
-6. **Errores:** `@RestControllerAdvice` que responde el formato común `{codigo, mensaje, detalle?}` (readme §4).
+6. **Errores:** `@RestControllerAdvice` con `ProblemDetail` RFC 7807 más `codigo` y `errores[]` (readme §4).
 7. **Dockerfile** multi-stage:
    - build con `maven:3.9-eclipse-temurin-25` (contexto `services/`, para que vea el parent);
    - runtime con `eclipse-temurin:25-jre` (o distroless) y `-XX:MaxRAMPercentage=75`.

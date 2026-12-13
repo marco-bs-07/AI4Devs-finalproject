@@ -19,7 +19,8 @@ src/
 ```
 
 ## Reglas
-- **Validación** de todo body/query/params con `zod` en la ruta. Si es inválido: 400 `{codigo:"SOLICITUD_INVALIDA", mensaje, detalle}`.
+- **Errores** en **RFC 7807** (`application/problem+json`, readme §4): `{type, title, status, detail, codigo, errores?: [{campo, codigo}]}`. El BFF reenvía tal cual los problemas de los microservicios y genera los suyos con el mismo formato.
+- **Validación** de todo body/query/params con `zod` en la ruta. Si es inválido: 400 con `codigo: "SOLICITUD_INVALIDA"` y `errores[]` por campo.
 - **Sesión:**
   - JWT HS256 en la cookie `tav_sesion` (`httpOnly`, `SameSite=Strict`, `Secure` salvo en el entorno local, path `/`);
   - 15 min de inactividad, renovada en cada petición.
@@ -30,7 +31,7 @@ src/
   - Sin funcionalidad → 403 `SIN_FUNCIONALIDAD`.
 - **JWT interno:** por cada llamada a un microservicio se firma un token corto (60 s) con `{usuarioId, rut, empresaId, tipo, funcionalidades}` y se envía como `Authorization: Bearer`. Se propaga `X-Correlation-Id`.
 - **Clientes:** `fetch` nativo con `AbortSignal.timeout(3000)`.
-  - Los errores del servicio se traducen al formato común.
+  - Los problemas RFC 7807 del servicio se reenvían con su `status`.
   - Un timeout o caída → 503 `SERVICIO_NO_DISPONIBLE`.
   - Nunca se filtra el stack trace.
 - **Hora:** cualquier lógica de fecha usa `now()` inyectable (`domain/reloj.ts`), con zona `America/Santiago`.

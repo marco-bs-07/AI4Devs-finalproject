@@ -23,7 +23,7 @@ src/app/
 - **Formularios:** Reactive Forms tipados. Los validadores en `shared/validators` (`rutValidator` módulo 11, `fechaHabilValidator`, `montoMinimoValidator`) replican las reglas del backend, **que vuelve a validar**.
 - **HTTP:**
   - un interceptor añade `withCredentials` y `X-Correlation-Id`;
-  - otro mapea los errores `{codigo, mensaje}` a mensajes de UI;
+  - otro mapea los errores RFC 7807 (`codigo`, `detail` y `errores[]` por campo) a mensajes de UI y de formulario;
   - en un 401 se redirige a `/login`.
 - **Nunca** se guardan tokens ni datos de sesión en `localStorage` o `sessionStorage`. La sesión es la cookie httpOnly.
 - **UI:**

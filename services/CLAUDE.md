@@ -33,7 +33,7 @@ Paquete raíz `cl.bancoaustral.tav.<servicio>` (sin guiones: `msoperaciones`, `s
 
 ## API y errores
 - Rutas y payloads exactamente como en readme §2.2 (internos) y §4.
-- Error común: `{"codigo": "FIRMA_DUPLICADA", "mensaje": "...", "detalle": {...}}`. Los códigos se mapean en el `@RestControllerAdvice`.
+- Errores en **RFC 7807** (`application/problem+json`, readme §4): `ProblemDetail` de Spring con las propiedades extra `codigo` (código de negocio, por ejemplo `FECHA_NO_HABIL`) y `errores[]` (`{campo, codigo}`) para las validaciones. Se mapean en el `@RestControllerAdvice`.
 - Los servicios solo aceptan peticiones con un **JWT interno** válido (`Authorization: Bearer`), emitido por el BFF. Un filtro en `config` lo valida y expone el contexto `{usuarioId, rut, empresaId, tipo, funcionalidades}`.
   - Excepción: `/actuator/health`.
 - La autorización por funcionalidad **se vuelve a validar** en el servicio.
