@@ -13,6 +13,8 @@ import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +27,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/usuarios")
 public class UsuariosController {
+
+    private static final Logger LOG = LoggerFactory.getLogger(UsuariosController.class);
 
     /** bcrypt solo considera los primeros 72 bytes; más allá se rechaza explícitamente. */
     static final int MAX_BYTES_PASSWORD = 72;
@@ -52,8 +56,11 @@ public class UsuariosController {
         }
         try {
             var usuario = autenticar.ejecutar(rut, solicitud.password());
+            LOG.info("Autenticación exitosa usuarioId={}", usuario.id());
             return new UsuarioResponse(usuario.id(), usuario.rut(), usuario.nombre());
         } catch (CredencialesInvalidasException e) {
+            // Sin RUT ni contraseña en el log (CLAUDE.md, seguridad)
+            LOG.info("Autenticación rechazada");
             throw new ErrorApi(HttpStatus.UNAUTHORIZED, "CREDENCIALES_INVALIDAS", "Credenciales inválidas",
                     "RUT o contraseña incorrectos");
         }

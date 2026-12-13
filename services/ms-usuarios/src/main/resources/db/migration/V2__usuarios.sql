@@ -71,3 +71,22 @@ $$;
 CREATE TRIGGER firmar_solo_apoderado
     BEFORE INSERT OR UPDATE ON usuario_empresa_funcionalidad
     FOR EACH ROW EXECUTE FUNCTION validar_firmar_solo_apoderado();
+
+-- La misma regla desde el otro lado: no se puede degradar a DELEGADO una relación que tiene FIRMAR.
+CREATE FUNCTION validar_tipo_con_firmar() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.tipo <> 'APODERADO' AND EXISTS (
+        SELECT 1 FROM usuario_empresa_funcionalidad uef
+        WHERE uef.usuario_empresa_id = NEW.id AND uef.funcionalidad_codigo = 'FIRMAR'
+    ) THEN
+        RAISE EXCEPTION 'Una relación con FIRMAR debe ser APODERADO (usuario_empresa %)', NEW.id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER tipo_con_firmar
+    BEFORE UPDATE OF tipo ON usuario_empresa
+    FOR EACH ROW EXECUTE FUNCTION validar_tipo_con_firmar();

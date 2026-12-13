@@ -43,3 +43,10 @@ tav:
     jwt-interno:
       # Secreto compartido con el BFF (ADR-0003). Sin él, el servicio no arranca.
       secreto: ${JWT_INTERNO_SECRET:}
+      # Únicas rutas que aceptan el token de servicio del BFF (sub=bff). Fail-closed: ADR-0003.
+      rutas-token-servicio: POST /usuarios/autenticar
+
+logging:
+  pattern:
+    # correlation-id propagado por el BFF (FiltroCorrelationId de tav-comun)
+    correlation: "[%X{correlationId:-}] "

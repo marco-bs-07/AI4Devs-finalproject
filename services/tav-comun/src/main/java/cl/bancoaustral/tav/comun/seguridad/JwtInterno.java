@@ -73,6 +73,10 @@ public final class JwtInterno {
         if (Instant.now(clock).isAfter(exp.toInstant().plus(TOLERANCIA_RELOJ))) {
             throw new TokenInternoInvalidoException("token expirado");
         }
+        // Vida máxima: un token con exp lejano (p. ej. firmado con un secreto filtrado) no se acepta
+        if (exp.toInstant().isAfter(Instant.now(clock).plus(VIGENCIA).plus(TOLERANCIA_RELOJ))) {
+            throw new TokenInternoInvalidoException("vigencia excesiva");
+        }
         String sujeto = claims.getSubject();
         if (sujeto == null || sujeto.isBlank()) {
             throw new TokenInternoInvalidoException("sin sujeto");

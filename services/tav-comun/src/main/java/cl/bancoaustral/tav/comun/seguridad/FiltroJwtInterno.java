@@ -18,6 +18,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * Exige un JWT interno válido en todas las rutas, salvo los health checks (coincidencia exacta).
  * Deja el resultado en el atributo {@link #ATRIBUTO} de la petición.
+ *
+ * <p>El token de servicio del BFF ({@code sub=bff}, sin usuario) es <b>fail-closed</b>: solo se acepta en las
+ * rutas declaradas en {@code tav.seguridad.jwt-interno.rutas-token-servicio} ("MÉTODO /ruta", coincidencia
+ * exacta). En cualquier otra responde 403 {@code ACCESO_DENEGADO} (ADR-0003).
  */
 public class FiltroJwtInterno extends OncePerRequestFilter {
 
@@ -27,10 +31,12 @@ public class FiltroJwtInterno extends OncePerRequestFilter {
 
     private final JwtInterno jwtInterno;
     private final ObjectMapper json;
+    private final Set<String> rutasTokenServicio;
 
-    public FiltroJwtInterno(JwtInterno jwtInterno, ObjectMapper json) {
+    public FiltroJwtInterno(JwtInterno jwtInterno, ObjectMapper json, Set<String> rutasTokenServicio) {
         this.jwtInterno = jwtInterno;
         this.json = json;
+        this.rutasTokenServicio = Set.copyOf(rutasTokenServicio);
     }
 
     @Override
@@ -47,27 +53,39 @@ public class FiltroJwtInterno extends OncePerRequestFilter {
             rechazar(response, "Falta el token interno");
             return;
         }
+        TokenInternoVerificado token;
         try {
-            request.setAttribute(ATRIBUTO, jwtInterno.verificar(cabecera.substring(7).trim()));
+            token = jwtInterno.verificar(cabecera.substring(7).trim());
         } catch (TokenInternoInvalidoException e) {
             rechazar(response, "Token interno inválido");
             return;
         }
+        if (token.esDeServicio()
+                && !rutasTokenServicio.contains(request.getMethod() + " " + request.getRequestURI())) {
+            escribir(response, HttpStatus.FORBIDDEN, "ACCESO_DENEGADO", "Acceso denegado",
+                    "Esta ruta exige un contexto de usuario");
+            return;
+        }
+        request.setAttribute(ATRIBUTO, token);
         chain.doFilter(request, response);
     }
 
     private void rechazar(HttpServletResponse response, String detalle) throws IOException {
-        response.setStatus(HttpStatus.UNAUTHORIZED.value());
+        escribir(response, HttpStatus.UNAUTHORIZED, "TOKEN_INTERNO_INVALIDO", "No autorizado", detalle);
+    }
+
+    private void escribir(HttpServletResponse response, HttpStatus estado, String codigo, String titulo,
+                          String detalle) throws IOException {
+        response.setStatus(estado.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         // Mapa explícito: no depende de la configuración de Jackson para ProblemDetail
-        var problema = Problemas.crear(HttpStatus.UNAUTHORIZED, "TOKEN_INTERNO_INVALIDO", "No autorizado",
-                detalle, List.of());
+        var problema = Problemas.crear(estado, codigo, titulo, detalle, List.of());
         var cuerpo = new LinkedHashMap<String, Object>();
         cuerpo.put("type", problema.getType().toString());
         cuerpo.put("title", problema.getTitle());
         cuerpo.put("status", problema.getStatus());
         cuerpo.put("detail", problema.getDetail());
-        cuerpo.put("codigo", "TOKEN_INTERNO_INVALIDO");
+        cuerpo.put("codigo", codigo);
         json.writeValue(response.getOutputStream(), cuerpo);
     }
 }

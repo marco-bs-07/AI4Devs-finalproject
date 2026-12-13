@@ -115,6 +115,17 @@ class JwtInternoTest {
     }
 
     @Test
+    void rechazaTokensConVigenciaMayorA60SegundosMasTolerancia() throws Exception {
+        String justo = firmarCon(SECRETO, c -> c.expirationTime(Date.from(AHORA.plusSeconds(65))));
+        String excesivo = firmarCon(SECRETO, c -> c.expirationTime(Date.from(AHORA.plusSeconds(66))));
+        String unAnio = firmarCon(SECRETO, c -> c.expirationTime(Date.from(AHORA.plusSeconds(365L * 24 * 3600))));
+
+        assertThat(jwt.verificar(justo).esDeServicio()).isFalse();
+        assertThatThrownBy(() -> jwt.verificar(excesivo)).isInstanceOf(TokenInternoInvalidoException.class);
+        assertThatThrownBy(() -> jwt.verificar(unAnio)).isInstanceOf(TokenInternoInvalidoException.class);
+    }
+
+    @Test
     void elTokenFirmadoVence60SegundosDespues() {
         String token = jwt.firmar(contextoAna());
         var masTarde = new JwtInterno(SECRETO, Clock.fixed(AHORA.plusSeconds(66), ZoneOffset.UTC));

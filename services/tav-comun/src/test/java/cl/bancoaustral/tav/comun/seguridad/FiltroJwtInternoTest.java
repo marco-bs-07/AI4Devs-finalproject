@@ -45,7 +45,7 @@ class FiltroJwtInternoTest {
     @BeforeEach
     void preparar() {
         mvc = MockMvcBuilders.standaloneSetup(new Prueba())
-                .addFilters(new FiltroJwtInterno(jwt, new ObjectMapper()))
+                .addFilters(new FiltroJwtInterno(jwt, new ObjectMapper(), Set.of("POST /publico-para-servicio")))
                 .setCustomArgumentResolvers(new ContextoUsuarioResolver())
                 .setControllerAdvice(new ManejadorErroresComun())
                 .build();
@@ -61,6 +61,19 @@ class FiltroJwtInternoTest {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
         mvc.perform(get("/actuator/healthx")).andExpect(status().isUnauthorized());
         mvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void variantesDeLaRutaDeHealthExigenToken() throws Exception {
+        for (String ruta : new String[] {"/actuator/health/", "/actuator/health/../info", "/actuator/health;x",
+                "/actuator/health-detalle", "/actuator/health/liveness/x"}) {
+            var peticion = get("/x");
+            peticion.with(r -> {
+                r.setRequestURI(ruta);
+                return r;
+            });
+            mvc.perform(peticion).andExpect(status().isUnauthorized());
+        }
     }
 
     @Test
@@ -94,13 +107,24 @@ class FiltroJwtInternoTest {
     }
 
     @Test
-    void tokenDeServicioSirveSoloDondeNoSeExigeUsuario() throws Exception {
+    void tokenDeServicioSoloEnLasRutasDeclaradas() throws Exception {
         String servicio = "Bearer " + jwt.firmarDeServicio();
 
         mvc.perform(post("/publico-para-servicio").header("Authorization", servicio))
                 .andExpect(status().isOk());
+        // fail-closed: aunque el endpoint no exija ContextoUsuario, la ruta no está declarada
+        mvc.perform(get("/actuator/info").header("Authorization", servicio))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
         mvc.perform(get("/requiere-usuario").header("Authorization", servicio))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
+    }
+
+    @Test
+    void tokenDeUsuarioTambienSirveEnRutasDeServicio() throws Exception {
+        mvc.perform(post("/publico-para-servicio").header("Authorization", "Bearer " + tokenUsuario()))
+                .andExpect(status().isOk());
     }
 }

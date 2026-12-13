@@ -22,18 +22,19 @@ class ListarEmpresasUseCaseTest {
     }
 
     @Test
-    void ordenaPorRazonSocialSinImportarMayusculas() {
+    void ordenaPorRazonSocialEnEspanolSinImportarMayusculasNiTildes() {
         UsuarioRepositoryPort repo = new UsuarioRepositoryPort() {
             public Optional<Usuario> buscarPorRut(Rut rut) { return Optional.empty(); }
             public List<EmpresaDelUsuario> empresasActivas(UUID id) {
                 return List.of(empresa("Inversiones Los Robles SpA"), empresa("comercial Pacífico Ltda."),
-                        empresa("Agrícola Sur"));
+                        empresa("Banco Sur SA"), empresa("Árbol SpA"));
             }
         };
 
         var empresas = new ListarEmpresasUseCase(repo).ejecutar(UUID.randomUUID());
 
         assertThat(empresas).extracting(EmpresaDelUsuario::razonSocial)
-                .containsExactly("Agrícola Sur", "comercial Pacífico Ltda.", "Inversiones Los Robles SpA");
+                .containsExactly("Árbol SpA", "Banco Sur SA", "comercial Pacífico Ltda.",
+                        "Inversiones Los Robles SpA");
     }
 }

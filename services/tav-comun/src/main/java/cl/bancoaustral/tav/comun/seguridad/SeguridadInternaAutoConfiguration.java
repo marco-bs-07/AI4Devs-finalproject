@@ -4,6 +4,7 @@ import cl.bancoaustral.tav.comun.errores.ManejadorErroresComun;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -29,8 +30,18 @@ public class SeguridadInternaAutoConfiguration {
     }
 
     @Bean
-    public FilterRegistrationBean<FiltroJwtInterno> filtroJwtInterno(JwtInterno jwtInterno, ObjectMapper json) {
-        var registro = new FilterRegistrationBean<>(new FiltroJwtInterno(jwtInterno, json));
+    public FilterRegistrationBean<FiltroCorrelationId> filtroCorrelationId() {
+        var registro = new FilterRegistrationBean<>(new FiltroCorrelationId());
+        registro.setOrder(Ordered.HIGHEST_PRECEDENCE + 5);
+        registro.addUrlPatterns("/*");
+        return registro;
+    }
+
+    @Bean
+    public FilterRegistrationBean<FiltroJwtInterno> filtroJwtInterno(
+            JwtInterno jwtInterno, ObjectMapper json,
+            @Value("${tav.seguridad.jwt-interno.rutas-token-servicio:}") Set<String> rutasTokenServicio) {
+        var registro = new FilterRegistrationBean<>(new FiltroJwtInterno(jwtInterno, json, rutasTokenServicio));
         registro.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
         registro.addUrlPatterns("/*");
         return registro;

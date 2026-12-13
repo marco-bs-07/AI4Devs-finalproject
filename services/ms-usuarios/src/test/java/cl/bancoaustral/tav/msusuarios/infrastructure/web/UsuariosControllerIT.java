@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -69,6 +70,15 @@ class UsuariosControllerIT {
 
     String tokenDe(UUID usuario, String rut) {
         return jwt.firmar(new ContextoUsuario(usuario, rut, null, null, Set.of()));
+    }
+
+    /** Los tests comparten la BD del contenedor: cada uno deshace lo que cambió de la semilla. */
+    @AfterEach
+    void restaurarSemilla() {
+        jdbc.update("delete from usuario_empresa where empresa_id = 'e0000000-0000-4000-8000-0000000000aa'");
+        jdbc.update("delete from empresa where id = 'e0000000-0000-4000-8000-0000000000aa'");
+        jdbc.update("delete from usuario where rut = '10000004-0'");
+        jdbc.update("update usuario_empresa set activo = true where id = 'b0000000-0000-4000-8000-000000000002'");
     }
 
     ResponseEntity<JsonNode> autenticar(String cuerpoJson) {
@@ -203,6 +213,15 @@ class UsuariosControllerIT {
     }
 
     @Test
+    void tokenDeServicioNoSirveFueraDeAutenticar() {
+        var r = http.exchange("/actuator/info", HttpMethod.GET,
+                new HttpEntity<>(conToken(jwt.firmarDeServicio())), JsonNode.class);
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+        assertThat(r.getBody().get("codigo").asText()).isEqualTo("ACCESO_DENEGADO");
+    }
+
+    @Test
     void idQueNoEsUuidResponde400() {
         var r = http.exchange("/usuarios/no-es-uuid/empresas", HttpMethod.GET,
                 new HttpEntity<>(conToken(tokenDe(ANA, "12345678-5"))), JsonNode.class);
@@ -214,8 +233,7 @@ class UsuariosControllerIT {
 
     @Test
     void laSemillaCargaSeisUsuariosYDosEmpresas() {
-        assertThat(jdbc.queryForObject("select count(*) from usuario where rut <> '10000004-0'", Long.class))
-                .isEqualTo(6);
+        assertThat(jdbc.queryForObject("select count(*) from usuario", Long.class)).isEqualTo(6);
         assertThat(jdbc.queryForObject("select count(*) from empresa where activa", Long.class)).isEqualTo(2);
     }
 
@@ -224,5 +242,12 @@ class UsuariosControllerIT {
         assertThatThrownBy(() -> jdbc.update("insert into usuario_empresa_funcionalidad values "
                 + "('b0000000-0000-4000-8000-000000000001', 'FIRMAR')"))
                 .rootCause().hasMessageContaining("FIRMAR solo puede asignarse a un APODERADO");
+    }
+
+    @Test
+    void elTriggerImpideDegradarADelegadoUnaRelacionConFirmar() {
+        assertThatThrownBy(() -> jdbc.update(
+                "update usuario_empresa set tipo = 'DELEGADO' where id = 'b0000000-0000-4000-8000-000000000002'"))
+                .rootCause().hasMessageContaining("Una relación con FIRMAR debe ser APODERADO");
     }
 }
