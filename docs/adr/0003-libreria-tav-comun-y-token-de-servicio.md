@@ -13,7 +13,8 @@ Además, `POST /usuarios/autenticar` se llama **antes** de que exista un usuario
 1. Se crea el módulo Maven `services/tav-comun`, del que dependen los 6 servicios, con:
    - `seguridad`: `JwtInterno` (HS256 con `iss=tav-bff`, `aud=tav-servicios` y tolerancia de 5 s), `FiltroJwtInterno` y `ContextoUsuarioResolver`, registrados por autoconfiguración de Spring Boot. Las rutas públicas son solo `/actuator/health`, `/actuator/health/liveness` y `/actuator/health/readiness`, por coincidencia exacta.
    - `errores`: `ErrorApi`, `Problemas` y `ManejadorErroresComun` (RFC 7807 con `codigo` y `errores[]`).
-2. **Token de servicio:** para `autenticar`, el BFF firma un token con `sub=bff`, sin contexto de usuario. Solo se acepta en los endpoints que **no** declaran un parámetro `ContextoUsuario`; en cualquier otro, el resolver responde 403 `ACCESO_DENEGADO`.
+2. **Token de servicio:** para `autenticar`, el BFF firma un token con `sub=bff`, sin contexto de usuario. Es **fail-closed**: el filtro solo lo acepta en las rutas que el servicio declara en `tav.seguridad.jwt-interno.rutas-token-servicio` ("MÉTODO /ruta", coincidencia exacta; en ms-usuarios, solo `POST /usuarios/autenticar`). En cualquier otra ruta responde 403 `ACCESO_DENEGADO`. Como segunda barrera, un endpoint que declara `ContextoUsuario` también lo rechaza.
+   - Además, `JwtInterno` rechaza los tokens con `exp` mayor que ahora + 60 s + 5 s, para que un token firmado con un secreto filtrado no valga indefinidamente.
 3. El secreto del JWT interno (`JWT_INTERNO_SECRET`) es distinto del de la sesión (`JWT_SESION_SECRET`). El BFF lo exige al arrancar, y la sesión usa `iss`/`aud` `tav-portal`, de modo que un token nunca sirve por el otro.
 
 Librería JWT: `com.nimbusds:nimbus-jose-jwt` (Java) y `jsonwebtoken` (BFF).

@@ -332,7 +332,7 @@ Variables de `.env` (todas obligatorias salvo `COOKIE_SECURE`; `generar-env.sh` 
 | `JWT_SESION_SECRET` | Firma de la cookie de sesión `TAV_SESSION` (≥ 32 bytes) |
 | `JWT_INTERNO_SECRET` | Firma del JWT interno BFF → servicios (≥ 32 bytes, distinto del de sesión) |
 | `TOTP_CIPHER_KEY` | Cifrado AES-256-GCM de las semillas TOTP (desde HU-10) |
-| `COOKIE_SECURE` | `true` para marcar la cookie como `Secure` (detrás de HTTPS). En local, por defecto `false` |
+| `COOKIE_SECURE` | Opcional (comentada en `.env.example`). `true` marca la cookie como `Secure` (detrás de HTTPS); en local, por defecto `false` |
 
 Al arrancar:
 1. PostgreSQL ejecuta `db/init/01-schemas.sh`, que crea un **schema y un usuario por servicio**, con permisos solo sobre su schema.
@@ -710,12 +710,12 @@ flowchart LR
 | **CSRF** | `SameSite=Strict` en la cookie de sesión. El token *double-submit* (`X-XSRF-TOKEN`) queda fuera por el recorte de ADR-0001. |
 | **Segundo factor** | TOTP RFC 6238 (6 dígitos, 30 s, ventana ±1), exigido solo para firmar. La semilla se guarda cifrada con AES-256-GCM. **Antirreplay:** se guarda el último paso usado y un código no se acepta dos veces. Bloqueo tras 5 códigos inválidos. |
 | **Autorización por capas** | El BFF valida la funcionalidad de la empresa activa y `ms-operaciones` la **vuelve a validar** con el contexto del JWT interno. Firmar exige además ser APODERADO en la empresa. Nunca se confía en el frontend. |
-| **Comunicación interna** | El BFF propaga un **JWT interno** (HS256, `iss=tav-bff`, `aud=tav-servicios`, 60 s) con `usuarioId`, `rut`, `empresaId`, `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido, mediante la librería común `tav-comun` (ADR-0003); la única excepción es `/actuator/health`. Para `autenticar`, que aún no tiene usuario, se usa un token de servicio (`sub=bff`). El secreto es distinto del de la sesión. |
+| **Comunicación interna** | El BFF propaga un **JWT interno** (HS256, `iss=tav-bff`, `aud=tav-servicios`, 60 s) con `usuarioId`, `rut`, `empresaId`, `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido, mediante la librería común `tav-comun` (ADR-0003); la única excepción es `/actuator/health`. Para `autenticar`, que aún no tiene usuario, se usa un token de servicio (`sub=bff`), que es *fail-closed*: solo lo aceptan las rutas que el servicio declara en `tav.seguridad.jwt-interno.rutas-token-servicio`. Además se rechazan los tokens con una vigencia mayor a 60 s + 5 s. El secreto es distinto del de la sesión. |
 | **Aislamiento de red** | Solo nginx se expone al host. Los servicios y la base de datos no son accesibles desde fuera de la red Docker. |
 | **Mínimo privilegio en BD** | Un usuario de PostgreSQL por servicio, con permisos solo sobre su schema. |
 | **Validación de entradas** | `zod` en el BFF, Bean Validation y *value objects* (`Rut`, `Monto`, `FechaCurse`) en el dominio. Consultas parametrizadas con JPA. |
 | **Integridad y concurrencia** | Bloqueo optimista (`version`) sobre la operación para evitar dobles firmas o liberaciones concurrentes. Cargos idempotentes por `idOperacion`. |
-| **Auditoría** | `historial_estado` guarda cada transición con usuario, fecha y detalle. Logs estructurados con *correlation-id* propagado desde el BFF. |
+| **Auditoría** | `historial_estado` guarda cada transición con usuario, fecha y detalle. Logs estructurados con *correlation-id*: el BFF lo guarda en un `AsyncLocalStorage` y lo propaga como `X-Correlation-Id` a cada microservicio. |
 | **Datos sensibles** | Sin contraseñas, TOTP ni JWT en los logs. Números de cuenta enmascarados (`****3344`). |
 | **Cabeceras HTTP** | `helmet` (CSP, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`). CORS restringido al origen del portal. |
 | **Rate limiting** | Fuera de alcance por el recorte de ADR-0001. |
@@ -1481,7 +1481,7 @@ Una petición con sesión vigente renueva la cookie (ventana deslizante de 15 mi
 | `SIN_EMPRESAS` | 403 | Credenciales correctas, pero sin empresas activas |
 | `SERVICIO_NO_DISPONIBLE` | 503 | Un microservicio no responde o falla durante el login |
 | `TOKEN_INTERNO_INVALIDO` | 401 | (Interno, servicio a servicio) JWT interno ausente o inválido |
-| `ACCESO_DENEGADO` | 403 | (Interno) Token sin el contexto de usuario requerido o con otro `usuarioId` |
+| `ACCESO_DENEGADO` | 403 | (Interno) Token de servicio fuera de las rutas declaradas, o token de usuario con otro `usuarioId` |
 | `MONTO_INVALIDO` | 400 | Monto < 1 o no entero |
 | `FECHA_FUERA_RANGO` | 400 | Fecha de curse anterior a hoy o posterior a hoy + 15 |
 | `FECHA_NO_HABIL` | 400 | Sábado, domingo o feriado |
