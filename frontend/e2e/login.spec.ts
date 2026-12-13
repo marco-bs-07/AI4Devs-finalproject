@@ -46,3 +46,15 @@ test('credenciales incorrectas muestran el mensaje genérico', async ({ page }) 
   await expect(page.getByRole('alert')).toHaveText('RUT o contraseña incorrectos');
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test('Elena (multiempresa) entra con Comercial Pacífico como delegada', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('RUT').fill('18.765.432-7');
+  await page.getByLabel('Contraseña').fill('Austral2026!');
+  await page.getByRole('button', { name: 'Ingresar' }).click();
+
+  // HU-02 mínima: empresa activa = la primera por razón social (Comercial Pacífico < Los Robles)
+  await expect(page.getByRole('banner').getByText('Comercial Pacífico Ltda.')).toBeVisible();
+  const menu = page.getByRole('navigation', { name: 'Menú principal' });
+  await expect(menu.getByRole('link')).toHaveText(['Registrar', 'Consultar']);
+});

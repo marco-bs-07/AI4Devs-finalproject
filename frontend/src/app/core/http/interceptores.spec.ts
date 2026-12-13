@@ -4,7 +4,11 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { SesionService } from '../auth/sesion.service';
-import { credencialesInterceptor, noAutenticadoInterceptor } from './interceptores';
+import {
+  credencialesInterceptor,
+  noAutenticadoInterceptor,
+  nuevoCorrelationId,
+} from './interceptores';
 
 /** T19: el 401 lleva al login salvo en el propio login y en la carga inicial de la sesión (sin bucle). */
 describe('interceptores', () => {
@@ -61,5 +65,12 @@ describe('interceptores', () => {
     backend.expectOne('/api/v1/salud').flush({}, { status: 503, statusText: 'Unavailable' });
     await expect(peticion).rejects.toMatchObject({ status: 503 });
     expect(navegar).not.toHaveBeenCalled();
+  });
+
+  it('genera un UUID v4 aunque randomUUID no exista (HTTP fuera de localhost)', () => {
+    const sinRandomUuid = { getRandomValues: crypto.getRandomValues.bind(crypto) };
+    const id = nuevoCorrelationId(sinRandomUuid);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(nuevoCorrelationId(sinRandomUuid)).not.toBe(id);
   });
 });
