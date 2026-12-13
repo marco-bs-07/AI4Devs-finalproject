@@ -1,0 +1,36 @@
+# ADR-0001 · Recortes de alcance para las entregas 2 y final
+
+- **Estado:** aceptada
+- **Fecha:** 2026-12-13
+- **Decide:** Marco Bello (con apoyo de Claude Code)
+
+## Contexto
+Con la prórroga, las entregas 2 y final se completan en la semana del 14-12-2026, idealmente antes del 18-12. Hay disponibilidad de tardes. El readme (etapa de definición) describe un alcance mayor que el que cabe en ese plazo.
+
+## Decisión
+| # | Recorte | Sustituto |
+|---|---|---|
+| 1 | Tests de contrato con Pact / Spring Cloud Contract | Stubs WireMock fieles al contrato del readme §2.2 en los tests de integración |
+| 2 | HU-09 (job de cargo programado a las 08:00) | Solo si sobra tiempo; si no, se documenta como pendiente |
+| 3 | CSRF double-submit, rate limiting, bloqueo por intentos y Dependabot | `SameSite=Strict` en la cookie de sesión; el resto queda documentado como mejora |
+| 4 | CLI del token virtual | Solo la pantalla web `/token-virtual` |
+| 5 | E2E en CI | El E2E (Playwright) se corre en local. El CI ejecuta build + tests unitarios e integración |
+
+HU-08 (caducidad a las 23:30) **sí entra**.
+
+**Must-have de la entrega final:**
+- login y selección de empresa (HU-01, HU-02);
+- registro (HU-03);
+- firma con TOTP (HU-04 + HU-10 web);
+- liberación (HU-05);
+- consulta y anulación (HU-06, HU-07).
+
+**Entrega 2:** HU-01 + HU-02 mínima (la empresa activa es la primera) + HU-03.
+
+## Alternativas consideradas
+- Mantener el alcance completo: inviable en el plazo.
+- Recortar funcionalidades must-have: no, porque la entrega final exige de 3 a 5 operativas, y el flujo registro → firma → liberación es el núcleo del producto.
+
+## Consecuencias
+- El readme debe reflejar estos recortes (§1.4, §2.4, §2.5, §2.6) antes de la entrega final.
+- Menor garantía frente a la evolución de los contratos entre servicios: se mitiga con stubs revisados en cada PR.

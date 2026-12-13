@@ -1,0 +1,57 @@
+# CLAUDE.md — services/ (Java 25 + Spring Boot 3.5)
+
+Complementa el CLAUDE.md raíz. Aplica a los 6 servicios de `services/`. Para crear uno nuevo: skill `nuevo-microservicio`.
+
+## Build
+- Multi-módulo Maven: `services/pom.xml` es el parent (hereda de `spring-boot-starter-parent` 3.5.x, Java 25).
+- Hay un solo Maven Wrapper, en `services/`.
+- Un servicio: `cd services && ./mvnw -pl <svc> -am verify`. Todos: `./mvnw verify`.
+- `*Test` = unitarios (Surefire). `*IT` = integración (Failsafe, con Testcontainers y Docker).
+
+## Arquitectura hexagonal (obligatoria)
+Paquete raíz `cl.bancoaustral.tav.<servicio>` (sin guiones: `msoperaciones`, `simcorecuentas`…).
+
+| Paquete | Contiene | Puede depender de |
+|---|---|---|
+| `domain` | Entidades, value objects (`Rut`, `Monto`, `FechaCurse`), reglas, excepciones de dominio | Nada: solo JDK. **Sin Spring, JPA ni Jackson** |
+| `application` | Casos de uso (`XxxUseCase`), puertos `port.in` / `port.out` | `domain` |
+| `infrastructure.web` | `@RestController`, DTOs `XxxRequest`/`XxxResponse`, `@RestControllerAdvice` | `application` |
+| `infrastructure.persistence` | `@Entity` JPA (`XxxJpaEntity`), repositorios Spring Data, adaptadores de puertos | `application`, `domain` |
+| `infrastructure.client` | Adaptadores REST a otros servicios (`XxxRestAdapter`) | `application`, `domain` |
+| `infrastructure.config` | Beans (`Clock`, `RestClient`, seguridad) | todo |
+| `infrastructure.scheduling` | Jobs `@Scheduled` + ShedLock (solo ms-operaciones) | `application` |
+
+- Las entidades de dominio **no** son las entidades JPA. Se mapean en el adaptador.
+- Los casos de uso son POJOs y se registran como beans en `config`. Las transacciones se declaran en el caso de uso (`@Transactional` permitido solo en `application`) o con `TransactionTemplate`.
+
+## Convenciones Java
+- Records para DTOs, value objects y comandos. **Sin Lombok.**
+- Montos en `long` (pesos). Fechas con `LocalDate`/`Instant` y el `Clock` inyectado. Nunca `now()` sin `Clock`.
+- Inyección por constructor. Sin `@Autowired` en campos.
+- Validación con Bean Validation en los DTOs **y** invariantes en el dominio (los value objects se validan en su constructor).
+- Logs con SLF4J, estructurados. El `correlation-id` viene del header `X-Correlation-Id` y va al MDC. Nunca se loguean secretos, TOTP ni cuentas completas.
+
+## API y errores
+- Rutas y payloads exactamente como en readme §2.2 (internos) y §4.
+- Error común: `{"codigo": "FIRMA_DUPLICADA", "mensaje": "...", "detalle": {...}}`. Los códigos se mapean en el `@RestControllerAdvice`.
+- Los servicios solo aceptan peticiones con un **JWT interno** válido (`Authorization: Bearer`), emitido por el BFF. Un filtro en `config` lo valida y expone el contexto `{usuarioId, rut, empresaId, tipo, funcionalidades}`.
+  - Excepción: `/actuator/health`.
+- La autorización por funcionalidad **se vuelve a validar** en el servicio.
+- springdoc activo, con anotaciones `@Operation` en los endpoints nuevos.
+
+## Persistencia
+- Flyway: `db/migration/V<n>__<descripcion_snake>.sql`; las semillas van en `db/seed/` (solo perfiles `local`/`demo`).
+- **Nunca** se edita una migración ya mergeada: se crea una nueva.
+- `ddl-auto: validate`. Cada servicio usa solo su schema.
+- Bloqueo optimista (`@Version`) en los agregados que se modifican concurrentemente (`operacion`).
+
+## Clientes REST
+- Spring `RestClient` con **timeout explícito**: connect 1 s, read 2 s (3 s para el core, según §2.1).
+- Los errores y timeouts se traducen a excepciones de puerto. El dominio no ve excepciones HTTP.
+- Propagan `X-Correlation-Id` y el JWT interno.
+
+## Tests
+- **Dominio:** JUnit 5 + AssertJ, sin Spring y con `Clock.fixed(...)`. Cada RN-xx tiene un test con nombre explícito (`rechazaFechaCursePosteriorAHoyMas15`).
+- **Integración:** `@SpringBootTest` + Testcontainers PostgreSQL 17 (contenedor compartido por clase base) + WireMock para los servicios externos.
+  - Los stubs de WireMock reproducen el contrato del readme §2.2 (sustituyen a Pact, según los recortes).
+- Sin `Thread.sleep` ni hora real en los tests.

@@ -1,0 +1,26 @@
+# Secretos: solo se versiona .env.example
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+target/
+*.class
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+coverage/
+playwright-report/
+test-results/
+
+# IDE / SO
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.iml
+.DS_Store
+
+# Claude Code: configuración personal (la del proyecto sí se versiona)
+.claude/settings.local.json
