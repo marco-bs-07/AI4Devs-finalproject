@@ -291,6 +291,7 @@ flowchart LR
 |---|---|---|
 | Docker Engine + Docker Compose v2 | 27+ | Levantar todo el sistema (obligatorio) |
 | Git | 2.40+ | Clonar el repositorio |
+| bash + openssl | cualquiera | `scripts/generar-env.sh` (en Windows: WSL o Git Bash) |
 | JDK | 25 | Solo para desarrollar los microservicios fuera de Docker |
 | Node.js | 22 LTS | Solo para desarrollar el BFF/frontend fuera de Docker |
 | Angular CLI | 20 | Solo para desarrollo del frontend |
@@ -322,7 +323,7 @@ Para reiniciar los datos: `docker compose down -v` (borra el volumen; al volver 
 
 Al arrancar:
 1. PostgreSQL ejecuta `db/init/01-schemas.sh`, que crea un **schema y un usuario por servicio**, con permisos solo sobre su schema.
-2. Cada microservicio ejecuta sus **migraciones Flyway** (`V*__*.sql`) y, con el perfil `local`, sus **semillas** (`db/seed`).
+2. Cada microservicio ejecuta sus **migraciones Flyway** (`V*__*.sql`) y, con los perfiles `local` o `demo` (el compose activa ambos), sus **semillas** (`db/seed`).
 3. El frontend (nginx) publica el portal en `http://localhost:4200` y redirige `/api` al BFF.
 
 #### Servicios y puertos
@@ -598,6 +599,8 @@ AI4Devs-finalproject/
 │       ├── clients/               # clientes HTTP a cada microservicio
 │       └── config/
 ├── services/
+│   ├── pom.xml                    # parent Maven + mvnw
+│   ├── Dockerfile                 # imagen común (--build-arg SERVICIO)
 │   ├── ms-usuarios/
 │   ├── ms-operaciones/
 │   ├── ms-feriados/
@@ -613,13 +616,14 @@ AI4Devs-finalproject/
 │               ├── client/        # adaptadores REST a otros servicios
 │               └── scheduling/    # jobs (solo ms-operaciones)
 │       └── src/main/resources/db/{migration,seed}/   # Flyway
-├── tools/token-virtual/           # CLI TOTP
-├── db/init/                       # creación de schemas y usuarios por servicio
-├── docs/                          # OpenAPI por servicio, diagramas
+├── db/init/                       # 01-schemas.sh: schema y usuario por servicio
+├── scripts/                       # generar-env.sh (variables locales de desarrollo) — ADR-0002
+├── docs/                          # adr/, specs/ (SDD por HU), OpenAPI, diagramas
 ├── docker-compose.yml
 ├── docker-compose.dev.yml
-├── docker-compose.test.yml
 ├── .github/workflows/ci.yml
+├── .claude/                       # harness: skills, agentes y hooks de Claude Code
+├── CLAUDE.md                      # reglas para agentes (más uno por capa)
 ├── .env.example
 ├── readme.md
 └── prompts.md
@@ -656,19 +660,20 @@ flowchart LR
 ```
 
 - **Imágenes:**
-  - Microservicios: *multi-stage builds* (Maven + JDK 25 para compilar, JRE 25 *distroless* para ejecutar, `-XX:MaxRAMPercentage=75`).
-  - BFF: `node:22-alpine`.
-  - Frontend: build de Angular servido por `nginx:alpine`.
-- **Orden de arranque:** `depends_on` con `condition: service_healthy`. Postgres se comprueba con `pg_isready` y cada Spring Boot con `/actuator/health`.
+  - Microservicios: un único `services/Dockerfile` *multi-stage* (Maven 3.9.16 + JDK 25 para compilar, `eclipse-temurin:25.0.5.1_2-jre-alpine` para ejecutar, usuario no root, `-XX:MaxRAMPercentage=75`).
+  - BFF: `node:22.24.0-alpine`, usuario no root.
+  - Frontend: build de Angular servido por `nginx:1.31.11-alpine`, con cabeceras de seguridad (CSP, `frame-ancestors 'none'`, `nosniff`).
+  - Versiones de imágenes fijadas para que el build sea reproducible.
+- **Orden de arranque:** `depends_on` con `condition: service_healthy`. Postgres se comprueba con `pg_isready` por TCP (solo pasa después de `db/init`), cada Spring Boot con `/actuator/health`, el BFF con `/api/v1/salud/vivo` y nginx con `/nginx-salud`.
 - **Configuración:** variables en `.env` (no versionado; se versiona `.env.example`) y perfiles Spring `local`, `demo` y `test`.
 - **Red:** solo el frontend publica un puerto en el host. El resto de servicios solo es accesible dentro de la red `tav-net`.
 - **Persistencia:** volumen `pgdata`. `docker compose down -v` reinicia los datos y las semillas se vuelven a cargar.
 - **Integración continua (GitHub Actions):** en cada push o pull request:
-  1. Build y tests unitarios de cada servicio (matriz por directorio).
-  2. Tests de integración con Testcontainers.
-  3. Lint y tests del BFF y del frontend.
-  4. Build de imágenes Docker.
-  5. E2E con Playwright sobre `docker-compose.test.yml`.
+  1. Build, tests unitarios y de integración (Testcontainers) de cada servicio (matriz por servicio).
+  2. Lint, tests y build del BFF y del frontend.
+  3. Build de las imágenes Docker.
+
+  El E2E (Playwright) se ejecuta en local con el stack levantado (recorte, ADR-0001).
 
   No hay despliegue continuo: el despliegue es local.
 
@@ -690,7 +695,7 @@ flowchart LR
 | **Datos sensibles** | Sin contraseñas, TOTP ni JWT en los logs. Números de cuenta enmascarados (`****3344`). |
 | **Cabeceras HTTP** | `helmet` (CSP, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`). CORS restringido al origen del portal. |
 | **Rate limiting** | En `/auth/login` y en la firma (acción con TOTP). |
-| **Secretos y dependencias** | Secretos solo en `.env` (no versionado). Dependabot y `npm audit` / OWASP Dependency-Check en CI. |
+| **Secretos y dependencias** | Secretos solo en `.env` (no versionado), generados con `scripts/generar-env.sh`. Escaneo de dependencias (Dependabot, OWASP) fuera de alcance por el recorte de ADR-0001. |
 | **Token virtual** | El endpoint `totp/actual` solo existe con el perfil `demo`. Está documentado como exclusivo de la simulación. |
 
 ### **2.6. Tests**
@@ -1825,16 +1830,16 @@ Característica: Liberación de operaciones
 | Historias | HU-03, HU-04, HU-05, HU-07, HU-08 |
 | Estimación | 3 SP |
 | Prioridad | Alta (bloqueante para TAV-BE-03/04/05) |
-| Dependencias | `db/init/01-schemas.sql` (schema y usuario `operaciones`) |
+| Dependencias | `db/init/01-schemas.sh` (schema y usuario `operaciones`) |
 
 **Descripción.** Crear con Flyway, en `ms-operaciones`, las tablas `operacion`, `firma` e `historial_estado` y la tabla de ShedLock, con todas las restricciones e índices de la sección 3. Añadir semillas para el perfil `local`.
 
 **Alcance**
-1. `db/init/01-schemas.sql` (PostgreSQL):
+1. `db/init/01-schemas.sh` (PostgreSQL, ya creado en TEC-01):
    ```sql
-   CREATE ROLE operaciones_app LOGIN PASSWORD :'OPERACIONES_DB_PASSWORD';
-   CREATE SCHEMA operaciones AUTHORIZATION operaciones_app;
-   REVOKE ALL ON SCHEMA public FROM operaciones_app;
+   CREATE ROLE operaciones LOGIN PASSWORD :'clave';   -- DB_PASSWORD_OPERACIONES
+   CREATE SCHEMA operaciones AUTHORIZATION operaciones;
+   -- y REVOKE ALL ON SCHEMA public FROM PUBLIC (una vez)
    ```
 2. `V1__crear_operacion.sql`:
    - Tabla `operacion` con los tipos y CHECK de la sección 3.2.
@@ -1864,7 +1869,7 @@ Característica: Liberación de operaciones
 - Insertar `monto = 0`, un estado fuera del catálogo o una firma duplicada falla por restricción.
 - El usuario `operaciones_app` no puede leer otros schemas.
 - `EXPLAIN` de la consulta de la bandeja `(empresa_id, estado)` usa `idx_operacion_empresa_estado`.
-- Las semillas solo se cargan con el perfil `local`.
+- Las semillas solo se cargan con los perfiles `local` o `demo`.
 
 **Tests**
 - Test de integración con Testcontainers que aplica todas las migraciones y verifica las restricciones (CHECK, UNIQUE y FK) con inserciones inválidas.

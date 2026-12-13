@@ -19,7 +19,7 @@ export function crearApp(deps: Dependencias): Express {
   const app = express();
 
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback'); // detrás de nginx
+  app.set('trust proxy', 1); // un único salto de confianza: nginx (otro contenedor de tav-net)
   app.use(helmet());
   app.use(correlationId);
   app.use(

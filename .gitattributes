@@ -1,0 +1,4 @@
+# Scripts de shell y wrappers siempre con LF (se ejecutan en contenedores Linux aunque se clone en Windows)
+*.sh text eol=lf
+mvnw text eol=lf
+*.cmd text eol=crlf

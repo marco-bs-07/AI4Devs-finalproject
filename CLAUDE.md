@@ -34,7 +34,7 @@ Estos recortes mandan sobre lo que dice el readme hasta que se actualice:
 ## Estructura (readme §2.3)
 ```
 frontend/   bff/   services/{ms-usuarios,ms-operaciones,ms-feriados,ms-bancos,sim-firmas-poderes,sim-core-cuentas}
-db/init/    docs/{adr,specs,openapi}/    docker-compose*.yml    .github/
+db/init/    scripts/    docs/{adr,specs,openapi}/    docker-compose*.yml    .github/    .claude/
 ```
 No se crean carpetas de nivel superior nuevas sin un ADR.
 

@@ -63,3 +63,10 @@ describe('transversales', () => {
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 });
+
+describe('detrás de nginx', () => {
+  it('confía en un único salto de proxy (X-Forwarded-For de nginx)', () => {
+    const a = crearApp({ servicios, verificarServicio: async () => 'UP' });
+    expect(a.get('trust proxy')).toBe(1);
+  });
+});

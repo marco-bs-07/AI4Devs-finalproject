@@ -24,7 +24,7 @@ x-entorno-java: &entorno-java
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     restart: unless-stopped
     networks: [tav-net]
     environment:
@@ -42,7 +42,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tav_admin -d tav"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tav_admin -d tav"]  # TCP: solo pasa tras terminar db/init
       interval: 5s
       timeout: 3s
       retries: 20

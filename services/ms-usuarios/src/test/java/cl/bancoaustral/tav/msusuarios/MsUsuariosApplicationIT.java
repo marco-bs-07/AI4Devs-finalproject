@@ -1,36 +1,77 @@
 package cl.bancoaustral.tav.msusuarios;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.MountableFile;
 
-/** Scaffold: el contexto levanta, Flyway migra el schema propio y el health responde UP. */
+/**
+ * Scaffold: PostgreSQL con el db/init real (schema y usuario por servicio). El servicio se conecta
+ * con su usuario de mínimo privilegio, Flyway migra su schema y no puede tocar otros schemas.
+ */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class MsUsuariosApplicationIT {
 
+    private static final String CLAVE = "clave-solo-test";
+
     @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17-alpine");
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17.12-alpine")
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath("../../db/init/01-schemas.sh", 0755),
+                    "/docker-entrypoint-initdb.d/01-schemas.sh")
+            .withEnv(Map.of(
+                    "DB_PASSWORD_USUARIOS", CLAVE,
+                    "DB_PASSWORD_OPERACIONES", CLAVE,
+                    "DB_PASSWORD_FERIADOS", CLAVE,
+                    "DB_PASSWORD_BANCOS", CLAVE,
+                    "DB_PASSWORD_PODERES", CLAVE,
+                    "DB_PASSWORD_CORE", CLAVE));
+
+    @DynamicPropertySource
+    static void baseDeDatos(DynamicPropertyRegistry registro) {
+        registro.add("spring.datasource.url", postgres::getJdbcUrl);
+        registro.add("spring.datasource.username", () -> "usuarios");
+        registro.add("spring.datasource.password", () -> CLAVE);
+    }
 
     @Autowired
     Flyway flyway;
 
     @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
     TestRestTemplate http;
 
     @Test
-    void migraElSchemaPropio() {
+    void flywayMigraConElUsuarioDelServicioEnSuSchema() {
         assertThat(flyway.info().applied()).isNotEmpty();
-        assertThat(flyway.getConfiguration().getSchemas()).containsExactly("usuarios");
+        assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("usuarios");
+        assertThat(jdbc.queryForList(
+                        "select table_schema from information_schema.tables where table_name = 'flyway_schema_history'",
+                        String.class))
+                .containsExactly("usuarios");
+    }
+
+    @Test
+    void noPuedeLeerOtroSchemaNiCrearEnPublic() {
+        assertThatThrownBy(() -> jdbc.queryForObject("select count(*) from core.flyway_schema_history", Long.class))
+                .rootCause().hasMessageContaining("permission denied for schema core");
+        assertThatThrownBy(() -> jdbc.execute("create table public.intruso (id int)"))
+                .rootCause().hasMessageContaining("permission denied for schema public");
     }
 
     @Test
