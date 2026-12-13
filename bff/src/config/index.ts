@@ -1,18 +1,36 @@
 import { z } from 'zod';
 
+const secreto = (nombre: string) =>
+  z
+    .string({ error: `${nombre} es obligatorio` })
+    .refine((v) => Buffer.byteLength(v, 'utf8') >= 32, `${nombre} debe tener al menos 32 bytes`);
+
 /** Configuración validada al arrancar: si falta algo, el proceso termina con un error claro. */
-const esquema = z.object({
-  PORT: z.coerce.number().int().positive().default(3000),
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  MS_USUARIOS_URL: z.url().default('http://ms-usuarios:8081'),
-  MS_OPERACIONES_URL: z.url().default('http://ms-operaciones:8082'),
-  MS_FERIADOS_URL: z.url().default('http://ms-feriados:8083'),
-  MS_BANCOS_URL: z.url().default('http://ms-bancos:8084'),
-  SIM_FIRMAS_PODERES_URL: z.url().default('http://sim-firmas-poderes:8085'),
-  SIM_CORE_CUENTAS_URL: z.url().default('http://sim-core-cuentas:8086'),
-  TIMEOUT_SERVICIOS_MS: z.coerce.number().int().positive().default(3000),
-});
+const esquema = z
+  .object({
+    PORT: z.coerce.number().int().positive().default(3000),
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    MS_USUARIOS_URL: z.url().default('http://ms-usuarios:8081'),
+    MS_OPERACIONES_URL: z.url().default('http://ms-operaciones:8082'),
+    MS_FERIADOS_URL: z.url().default('http://ms-feriados:8083'),
+    MS_BANCOS_URL: z.url().default('http://ms-bancos:8084'),
+    SIM_FIRMAS_PODERES_URL: z.url().default('http://sim-firmas-poderes:8085'),
+    SIM_CORE_CUENTAS_URL: z.url().default('http://sim-core-cuentas:8086'),
+    TIMEOUT_SERVICIOS_MS: z.coerce.number().int().positive().default(3000),
+    JWT_SESION_SECRET: secreto('JWT_SESION_SECRET'),
+    JWT_INTERNO_SECRET: secreto('JWT_INTERNO_SECRET'),
+    COOKIE_SECURE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+  })
+  .refine((c) => c.JWT_SESION_SECRET !== c.JWT_INTERNO_SECRET, {
+    message: 'JWT_SESION_SECRET y JWT_INTERNO_SECRET deben ser distintos',
+    path: ['JWT_SESION_SECRET'],
+  });
 
 export type Config = z.infer<typeof esquema>;
 

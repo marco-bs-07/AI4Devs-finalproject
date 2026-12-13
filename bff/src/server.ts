@@ -1,14 +1,23 @@
 import pino from 'pino';
 import { crearApp } from './app';
 import { crearVerificadorHttp } from './clients/saludClient';
+import { crearUsuariosClient } from './clients/usuariosClient';
 import { cargarConfig, urlsServicios } from './config';
+import { relojSistema } from './domain/reloj';
+import { crearGestorSesion } from './seguridad/gestorSesion';
+import { crearFirmadorJwtInterno } from './seguridad/jwtInterno';
 
 const config = cargarConfig();
 const log = pino({ level: config.LOG_LEVEL, base: { servicio: 'bff' } });
+const reloj = relojSistema;
+const firmador = crearFirmadorJwtInterno(config.JWT_INTERNO_SECRET, reloj);
 
 const app = crearApp({
   servicios: urlsServicios(config),
   verificarServicio: crearVerificadorHttp(config.TIMEOUT_SERVICIOS_MS),
+  usuarios: crearUsuariosClient(config.MS_USUARIOS_URL, firmador, config.TIMEOUT_SERVICIOS_MS),
+  gestorSesion: crearGestorSesion(config.JWT_SESION_SECRET, reloj, config.COOKIE_SECURE),
+  reloj,
   log,
 });
 
