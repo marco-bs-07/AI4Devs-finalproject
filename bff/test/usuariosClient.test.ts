@@ -68,11 +68,41 @@ describe('usuariosClient', () => {
     expect(claims?.rut).toBe('12345678-5');
   });
 
-  it('401 de ms-usuarios → null (credenciales inválidas)', async () => {
-    const url = await servidor((_r, _c, res) => res.writeHead(401).end('{}'));
+  it('401 CREDENCIALES_INVALIDAS de ms-usuarios → null', async () => {
+    const url = await servidor((_r, _c, res) =>
+      res.writeHead(401).end(JSON.stringify({ status: 401, codigo: 'CREDENCIALES_INVALIDAS' })),
+    );
     await expect(
       crearUsuariosClient(url, firmador, 1000).autenticar('1-9', 'x'),
     ).resolves.toBeNull();
+  });
+
+  it.each([
+    ['TOKEN_INTERNO_INVALIDO (secretos distintos)', { codigo: 'TOKEN_INTERNO_INVALIDO' }],
+    ['sin código', {}],
+  ])('otro 401 de ms-usuarios (%s) → 503, nunca "clave incorrecta"', async (_c, cuerpo) => {
+    const url = await servidor((_r, _c2, res) => res.writeHead(401).end(JSON.stringify(cuerpo)));
+    const error = await crearUsuariosClient(url, firmador, 1000)
+      .autenticar('1-9', 'x')
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(ProblemaHttp);
+    expect(error.problema).toMatchObject({ status: 503, codigo: 'SERVICIO_NO_DISPONIBLE' });
+    expect(error.causa).toContain('401');
+  });
+
+  it('propaga el X-Correlation-Id de la petición en curso', async () => {
+    let recibido: string | undefined;
+    const url = await servidor((req, _c, res) => {
+      recibido = req.headers['x-correlation-id'] as string;
+      res.writeHead(200).end(JSON.stringify(ANA));
+    });
+
+    await crearUsuariosClient(url, firmador, 1000, () => 'abc12345-correlacion').autenticar(
+      '1-9',
+      'x',
+    );
+
+    expect(recibido).toBe('abc12345-correlacion');
   });
 
   it('400 con problema RFC 7807 se reenvía tal cual', async () => {

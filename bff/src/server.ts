@@ -2,6 +2,7 @@ import pino from 'pino';
 import { crearApp } from './app';
 import { crearVerificadorHttp } from './clients/saludClient';
 import { crearUsuariosClient } from './clients/usuariosClient';
+import { correlationIdActual } from './middlewares/correlationId';
 import { cargarConfig, urlsServicios } from './config';
 import { relojSistema } from './domain/reloj';
 import { crearGestorSesion } from './seguridad/gestorSesion';
@@ -15,7 +16,12 @@ const firmador = crearFirmadorJwtInterno(config.JWT_INTERNO_SECRET, reloj);
 const app = crearApp({
   servicios: urlsServicios(config),
   verificarServicio: crearVerificadorHttp(config.TIMEOUT_SERVICIOS_MS),
-  usuarios: crearUsuariosClient(config.MS_USUARIOS_URL, firmador, config.TIMEOUT_SERVICIOS_MS),
+  usuarios: crearUsuariosClient(
+    config.MS_USUARIOS_URL,
+    firmador,
+    config.TIMEOUT_SERVICIOS_MS,
+    correlationIdActual,
+  ),
   gestorSesion: crearGestorSesion(config.JWT_SESION_SECRET, reloj, config.COOKIE_SECURE),
   reloj,
   log,

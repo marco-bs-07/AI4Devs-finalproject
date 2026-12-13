@@ -11,6 +11,18 @@ const MAX_BYTES_PASSWORD = 72; // bcrypt ignora lo que excede 72 bytes
 
 const LoginSchema = z.object({ rut: z.string(), password: z.string().min(1) });
 
+/** Campo ausente o vacío → OBLIGATORIO; tipo incorrecto → VALOR_INVALIDO (catálogo del readme §4). */
+function codigoDe(issue: z.core.$ZodIssue, body: unknown): string {
+  const campo = issue.path[0];
+  const valor =
+    typeof body === 'object' && body !== null && typeof campo === 'string'
+      ? (body as Record<string, unknown>)[campo]
+      : undefined;
+  return valor === undefined || valor === null || issue.code === 'too_small'
+    ? 'OBLIGATORIO'
+    : 'VALOR_INVALIDO';
+}
+
 export const aRespuesta = ({ usuario, empresaActiva, empresas }: DatosSesion): Sesion => ({
   usuario,
   empresaActiva,
@@ -26,7 +38,7 @@ export function rutasAuth(usuarios: UsuariosClient, gestor: GestorSesion, reloj:
     const entrada = LoginSchema.safeParse(req.body);
     if (!entrada.success) {
       for (const issue of entrada.error.issues) {
-        errores.push({ campo: String(issue.path[0] ?? 'body'), codigo: 'VALOR_INVALIDO' });
+        errores.push({ campo: String(issue.path[0] ?? 'body'), codigo: codigoDe(issue, req.body) });
       }
     }
     const rut = entrada.success ? normalizarRut(entrada.data.rut) : null;

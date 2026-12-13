@@ -18,12 +18,12 @@ export interface EmpresaDeUsuario {
 
 /** Puerto hacia ms-usuarios (inyectable en los tests). */
 export interface UsuariosClient {
-  /** null si las credenciales no son válidas (401 de ms-usuarios). */
+  /** null si las credenciales no son válidas (401 CREDENCIALES_INVALIDAS de ms-usuarios). */
   autenticar(rut: string, password: string): Promise<UsuarioAutenticado | null>;
   empresas(usuario: UsuarioAutenticado): Promise<EmpresaDeUsuario[]>;
 }
 
-const noDisponible = () =>
+const noDisponible = (causa: string) =>
   new ProblemaHttp(
     problema(
       503,
@@ -31,6 +31,7 @@ const noDisponible = () =>
       'Servicio no disponible',
       'Intente nuevamente más tarde',
     ),
+    `ms-usuarios: ${causa}`,
   );
 
 export function crearUsuariosClient(
@@ -51,18 +52,16 @@ export function crearUsuariosClient(
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch {
-      throw noDisponible(); // timeout o servicio caído
+    } catch (e) {
+      throw noDisponible(`sin respuesta (${(e as Error).name})`); // timeout o servicio caído
     }
   };
 
   /** Un 400 de ms-usuarios se reenvía tal cual (RFC 7807); cualquier otro error es 503. */
   const fallar = async (respuesta: Response): Promise<never> => {
-    if (respuesta.status === 400) {
-      const cuerpo = (await respuesta.json().catch(() => null)) as Problema | null;
-      if (cuerpo?.codigo) throw new ProblemaHttp(cuerpo);
-    }
-    throw noDisponible();
+    const cuerpo = (await respuesta.json().catch(() => null)) as Problema | null;
+    if (respuesta.status === 400 && cuerpo?.codigo) throw new ProblemaHttp(cuerpo);
+    throw noDisponible(`HTTP ${respuesta.status} ${cuerpo?.codigo ?? ''}`.trim());
   };
 
   return {
@@ -71,7 +70,13 @@ export function crearUsuariosClient(
         method: 'POST',
         body: JSON.stringify({ rut, password }),
       });
-      if (r.status === 401) return null;
+      if (r.status === 401) {
+        // Solo CREDENCIALES_INVALIDAS es un error del usuario. Otro 401 (p. ej. TOKEN_INTERNO_INVALIDO por
+        // secretos distintos) es una falla de configuración: 503 y queda en el log, nunca "clave incorrecta".
+        const cuerpo = (await r.json().catch(() => null)) as Problema | null;
+        if (cuerpo?.codigo === 'CREDENCIALES_INVALIDAS') return null;
+        throw noDisponible(`HTTP 401 ${cuerpo?.codigo ?? 'sin código'}`);
+      }
       if (!r.ok) return fallar(r);
       return (await r.json()) as UsuarioAutenticado;
     },

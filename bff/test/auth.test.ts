@@ -145,6 +145,17 @@ describe('POST /api/v1/auth/login', () => {
     expect(falso.llamadas.autenticar).toHaveLength(0);
   });
 
+  it.each([
+    ['sin cuerpo', {}, 'rut', 'OBLIGATORIO'],
+    ['password vacía', { rut: '12345678-5', password: '' }, 'password', 'OBLIGATORIO'],
+    ['RUT numérico', { rut: 12345678, password: PASSWORD }, 'rut', 'VALOR_INVALIDO'],
+    ['RUT con DV erróneo', { rut: '12.345.678-9', password: PASSWORD }, 'rut', 'RUT_INVALIDO'],
+  ])('%s → errores[] con el código del catálogo', async (_caso, cuerpo, campo, codigo) => {
+    const res = await login(crearAppDePrueba(), cuerpo);
+
+    expect(res.body.errores).toContainEqual({ campo, codigo });
+  });
+
   it('JSON mal formado → 400 problem+json (nunca HTML)', async () => {
     const res = await request(crearAppDePrueba())
       .post('/api/v1/auth/login')
@@ -154,6 +165,7 @@ describe('POST /api/v1/auth/login', () => {
     expect(res.status).toBe(400);
     expect(res.headers['content-type']).toContain('application/problem+json');
     expect(res.body.codigo).toBe('SOLICITUD_INVALIDA');
+    expect(res.body.errores).toEqual([{ campo: 'body', codigo: 'VALOR_INVALIDO' }]);
   });
 
   it('nunca registra la contraseña en la respuesta', async () => {
