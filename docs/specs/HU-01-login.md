@@ -117,7 +117,7 @@ Característica: Inicio de sesión
   - Algoritmo fijo HS256, con `alg:none` y otros algoritmos rechazados.
   - Tolerancia de reloj de 5 s: Nimbus usa 60 s por defecto y se reduce explícitamente.
   - Los secretos de sesión e interno deben ser distintos: el BFF lo valida al arrancar. La cookie de sesión usa `iss=tav-portal`, para que un JWT interno nunca valga como sesión y viceversa.
-- **En los servicios:** un nuevo módulo Maven `services/tav-seguridad-interna`, una librería común con:
+- **En los servicios:** un nuevo módulo Maven `services/tav-comun` (en la spec se llamó `tav-seguridad-interna`; se renombró porque también incluye el manejo de errores RFC 7807, ver ADR-0003), una librería común con:
   - un filtro servlet que valida firma, `iss`, `aud` y `exp` (`JWT_INTERNO_SECRET`) y expone el `ContextoUsuario` en un request-scope holder;
   - la excepción, por coincidencia exacta, para `/actuator/health` y `/actuator/health/liveness|readiness`. Cualquier otra ruta de actuator o variante (`/actuator/healthx`, `..`) exige token;
   - si falta el token o no es válido → 401 problem+json.
@@ -130,7 +130,7 @@ Característica: Inicio de sesión
 - `POST /api/v1/auth/login {rut, password}`:
   1. `zod` valida y normaliza el RUT (módulo 11 en `domain/rut.ts`).
   2. Llama a `ms-usuarios` para autenticar y obtener las empresas.
-  3. Fija la empresa activa (la primera) y emite la cookie `tav_sesion`.
+  3. Fija la empresa activa (la primera) y emite la cookie `TAV_SESSION` (nombre del readme §4).
   4. Responde `200 SesionResponse`.
 - `SesionResponse = {usuario: {id, rut, nombre}, empresaActiva: {id, rut, razonSocial, tipo, funcionalidades[]}, empresas: [{id, rut, razonSocial}]}`.
 - **Claims de la cookie:** `usuarioId`, `rut`, `nombre`, `empresaId`, `tipo` y `funcionalidades`. La sesión no tiene estado: no hay store.
@@ -196,13 +196,13 @@ Revisado por el agente `analista-qa`. Sus hallazgos están incorporados.
 | T16 | Logout: un único `Set-Cookie` `Max-Age=0` sin reemisión; idempotente | BFF | `auth.test.ts` |
 | T17 | `autorizar('FIRMAR')` con la sesión de Ana → 403 `SIN_FUNCIONALIDAD` (RN-07 en el BFF; en ms-usuarios no aplica) | BFF | `autorizar.test.ts` |
 | T18 | Formulario: un RUT inválido deshabilita "Ingresar"; un 401 muestra el mensaje genérico sin redirigir | FE | `login.spec.ts` |
-| T19 | Guards: sin sesión → `/login`; sin funcionalidad → `/`; sin bucle con el 401 inicial | FE | `guards.spec.ts`, `auth.interceptor.spec.ts` |
+| T19 | Guards: sin sesión → `/login`; sin funcionalidad → `/`; sin bucle con el 401 inicial | FE | `core/auth/guards.spec.ts`, `core/http/interceptores.spec.ts` |
 | T20 | Menú perfilado (Ana sin Firmar; Elena → Comercial Pacífico; sin funcionalidades → mensaje) | FE | `layout.spec.ts` |
 | T21 | Escenario feliz de Ana + `document.cookie` sin `TAV_SESSION` + logout | E2E | `frontend/e2e/login.spec.ts` (Playwright, local) |
 
 ## Tickets (orden)
 1. TAV-DB-02: migración y semilla de `usuarios`.
-2. TAV-BE-02 (servicios): librería `tav-seguridad-interna` + aplicarla a los 6 servicios + ADR-0003.
+2. TAV-BE-02 (servicios): librería `tav-comun` + aplicarla a los 6 servicios + ADR-0003.
 3. TAV-BE-01: autenticar + empresas en ms-usuarios.
 4. TAV-BFF-01: auth, sesión, JWT interno, middlewares y `/salud` con sesión.
 5. TAV-FE-01 + TAV-FE-02: login, layout, guards, menú y `/estado` protegida.

@@ -315,11 +315,24 @@ docker compose up --build -d
 # 4. Verificar que los 9 contenedores estén "healthy"
 docker compose ps
 
-# 5. Abrir el portal: muestra el estado de cada servicio consultado vía BFF
-#    http://localhost:4200   (o: curl http://localhost:4200/api/v1/salud)
+# 5. Abrir el portal e ingresar con un usuario semilla (tabla "Datos semilla"),
+#    p. ej. RUT 12.345.678-5 / Austral2026!
+#    http://localhost:4200
+#    El estado de los servicios está en /estado (requiere sesión); sin sesión:
+#    curl http://localhost:4200/api/v1/salud/vivo
 ```
 
 Para reiniciar los datos: `docker compose down -v` (borra el volumen; al volver a levantar se recrean schemas y semillas). Si se regenera `.env`, también hay que borrar el volumen, porque las contraseñas de BD se fijan al crearlo.
+
+Variables de `.env` (todas obligatorias salvo `COOKIE_SECURE`; `generar-env.sh` las completa):
+
+| Variable | Uso |
+|---|---|
+| `POSTGRES_PASSWORD`, `DB_PASSWORD_*` | Superusuario de PostgreSQL y un usuario por servicio |
+| `JWT_SESION_SECRET` | Firma de la cookie de sesión `TAV_SESSION` (≥ 32 bytes) |
+| `JWT_INTERNO_SECRET` | Firma del JWT interno BFF → servicios (≥ 32 bytes, distinto del de sesión) |
+| `TOTP_CIPHER_KEY` | Cifrado AES-256-GCM de las semillas TOTP (desde HU-10) |
+| `COOKIE_SECURE` | `true` para marcar la cookie como `Secure` (detrás de HTTPS). En local, por defecto `false` |
 
 Al arrancar:
 1. PostgreSQL ejecuta `db/init/01-schemas.sh`, que crea un **schema y un usuario por servicio**, con permisos solo sobre su schema.
@@ -376,7 +389,12 @@ cd bff && npm test                                # BFF (Jest + Supertest)
 cd frontend && npm test                           # frontend (Jest + Angular Testing Library)
 ```
 
-El E2E (Playwright) se agrega con HU-03 y se ejecuta en local con el stack levantado (recorte: no corre en CI).
+```bash
+cd frontend && npx playwright install chromium   # una vez
+cd frontend && npm run e2e                         # E2E (Playwright) con el stack levantado
+```
+
+El E2E se ejecuta en local con el stack levantado (recorte: no corre en CI). En WSL/Linux, la primera vez puede faltar alguna librería del sistema para Chromium (por ejemplo `libasound2`); se instalan con `sudo npx playwright install-deps chromium`.
 
 #### Desarrollo sin Docker para el BFF o el frontend
 
@@ -466,8 +484,8 @@ flowchart TB
 | Componente | Tecnología | Responsabilidad | Datos de los que es dueño |
 |---|---|---|---|
 | **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, selección de empresa, menú perfilado, registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
-| **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `express-rate-limit`, `pino` | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
-| **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay y bloqueo por intentos. | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
+| **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
+| **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
 | **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient`, Resilience4j (timeouts), ShedLock | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
 | **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados legales y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
 | **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una. | `banco`, `banco_servicio` |
@@ -482,7 +500,7 @@ flowchart TB
 
 | Método y ruta | Función |
 |---|---|
-| `POST /usuarios/autenticar` | Verifica RUT y contraseña |
+| `POST /usuarios/autenticar` | Verifica RUT y contraseña. Único endpoint que acepta el token de servicio del BFF (ADR-0003) |
 | `GET /usuarios/{id}/empresas` | Empresas del usuario, con tipo y funcionalidades |
 | `POST /usuarios/{id}/totp/validar` | Valida el código TOTP (ventana ±30 s, antirreplay) |
 | `GET /usuarios/{id}/totp/actual` | Solo con el perfil `demo`, para el token virtual |
@@ -591,16 +609,22 @@ AI4Devs-finalproject/
 │           ├── firma/
 │           ├── liberacion/
 │           ├── consulta/          # listado, detalle, anulación
+│           ├── estado/            # estado de los servicios (requiere sesión)
+│           ├── en-construccion/   # destino temporal de las opciones aún no implementadas
 │           └── token-virtual/
+│   └── e2e/                       # Playwright (local)
 ├── bff/                           # Node 22 + Express + TypeScript
 │   └── src/
 │       ├── routes/                # /api/v1/auth, /sesion, /operaciones, /catalogos
-│       ├── middlewares/           # sesión, autorización, TOTP, errores, rate limit
+│       ├── middlewares/           # sesión, autorización, TOTP, errores
+│       ├── seguridad/             # cookie de sesión y JWT interno
+│       ├── domain/                # Rut, reloj inyectable, tipos de sesión
 │       ├── clients/               # clientes HTTP a cada microservicio
 │       └── config/
 ├── services/
 │   ├── pom.xml                    # parent Maven + mvnw
 │   ├── Dockerfile                 # imagen común (--build-arg SERVICIO)
+│   ├── tav-comun/                 # librería: JWT interno + errores RFC 7807 (ADR-0003)
 │   ├── ms-usuarios/
 │   ├── ms-operaciones/
 │   ├── ms-feriados/
@@ -681,12 +705,12 @@ flowchart LR
 
 | Práctica | Detalle |
 |---|---|
-| **Contraseñas** | Hash bcrypt (coste 12). Bloqueo temporal de 15 min tras 5 intentos fallidos. |
-| **Sesión** | El BFF emite un JWT firmado (HS256), con 15 min de inactividad, en una cookie `httpOnly`, `Secure` y `SameSite=Strict`. El token nunca se expone a JavaScript. |
-| **CSRF** | `SameSite=Strict` más token *double-submit* (`X-XSRF-TOKEN`), con soporte nativo de Angular. |
+| **Contraseñas** | Hash bcrypt (coste 12). Ante un RUT inexistente se compara contra un hash ficticio, para que el tiempo de respuesta no revele qué RUT existen, y el error es siempre el mismo genérico (`CREDENCIALES_INVALIDAS`). El bloqueo por intentos queda fuera por el recorte de ADR-0001. |
+| **Sesión** | El BFF emite un JWT firmado (HS256, `iss`/`aud` `tav-portal`) en la cookie `TAV_SESSION` (`HttpOnly`, `SameSite=Strict`, `Path=/` y `Secure` según `COOKIE_SECURE`). Ventana deslizante de 15 min de inactividad, con un tope absoluto de 8 h desde el login. El token nunca se expone a JavaScript. La sesión no tiene estado: el logout borra la cookie, pero no la revoca, y los cambios de permisos se aplican en el siguiente login (riesgo aceptado en la spec de HU-01). |
+| **CSRF** | `SameSite=Strict` en la cookie de sesión. El token *double-submit* (`X-XSRF-TOKEN`) queda fuera por el recorte de ADR-0001. |
 | **Segundo factor** | TOTP RFC 6238 (6 dígitos, 30 s, ventana ±1), exigido solo para firmar. La semilla se guarda cifrada con AES-256-GCM. **Antirreplay:** se guarda el último paso usado y un código no se acepta dos veces. Bloqueo tras 5 códigos inválidos. |
 | **Autorización por capas** | El BFF valida la funcionalidad de la empresa activa y `ms-operaciones` la **vuelve a validar** con el contexto del JWT interno. Firmar exige además ser APODERADO en la empresa. Nunca se confía en el frontend. |
-| **Comunicación interna** | El BFF propaga un **JWT interno** de vida corta con `usuarioId`, `rut`, `empresaId`, `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido. |
+| **Comunicación interna** | El BFF propaga un **JWT interno** (HS256, `iss=tav-bff`, `aud=tav-servicios`, 60 s) con `usuarioId`, `rut`, `empresaId`, `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido, mediante la librería común `tav-comun` (ADR-0003); la única excepción es `/actuator/health`. Para `autenticar`, que aún no tiene usuario, se usa un token de servicio (`sub=bff`). El secreto es distinto del de la sesión. |
 | **Aislamiento de red** | Solo nginx se expone al host. Los servicios y la base de datos no son accesibles desde fuera de la red Docker. |
 | **Mínimo privilegio en BD** | Un usuario de PostgreSQL por servicio, con permisos solo sobre su schema. |
 | **Validación de entradas** | `zod` en el BFF, Bean Validation y *value objects* (`Rut`, `Monto`, `FechaCurse`) en el dominio. Consultas parametrizadas con JPA. |
@@ -694,7 +718,7 @@ flowchart LR
 | **Auditoría** | `historial_estado` guarda cada transición con usuario, fecha y detalle. Logs estructurados con *correlation-id* propagado desde el BFF. |
 | **Datos sensibles** | Sin contraseñas, TOTP ni JWT en los logs. Números de cuenta enmascarados (`****3344`). |
 | **Cabeceras HTTP** | `helmet` (CSP, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`). CORS restringido al origen del portal. |
-| **Rate limiting** | En `/auth/login` y en la firma (acción con TOTP). |
+| **Rate limiting** | Fuera de alcance por el recorte de ADR-0001. |
 | **Secretos y dependencias** | Secretos solo en `.env` (no versionado), generados con `scripts/generar-env.sh`. Escaneo de dependencias (Dependabot, OWASP) fuera de alcance por el recorte de ADR-0001. |
 | **Token virtual** | El endpoint `totp/actual` solo existe con el perfil `demo`. Está documentado como exclusivo de la simulación. |
 
@@ -758,7 +782,7 @@ erDiagram
         varchar nombre "NOT NULL"
         varchar email "NOT NULL"
         varchar password_hash "NOT NULL, bcrypt"
-        bytea totp_secreto_cifrado "NOT NULL, AES-GCM"
+        bytea totp_secreto_cifrado "NULL hasta HU-10, AES-GCM"
         bigint totp_ultimo_paso "NULL, antirreplay"
         smallint intentos_fallidos "NOT NULL DEFAULT 0"
         timestamptz bloqueado_hasta "NULL"
@@ -933,10 +957,10 @@ Persona que accede al portal.
 | nombre | `varchar(120)` | NOT NULL | Nombre completo |
 | email | `varchar(160)` | NOT NULL | Correo |
 | password_hash | `varchar(72)` | NOT NULL | Hash bcrypt |
-| totp_secreto_cifrado | `bytea` | NOT NULL | Semilla TOTP cifrada con AES-256-GCM |
+| totp_secreto_cifrado | `bytea` | NULL | Semilla TOTP cifrada con AES-256-GCM. Es NULL hasta HU-10, porque se cifra con `TOTP_CIPHER_KEY`, que es aleatoria en cada instalación |
 | totp_ultimo_paso | `bigint` | NULL | Último paso TOTP aceptado (antirreplay) |
-| intentos_fallidos | `smallint` | NOT NULL, DEFAULT 0 | Contador de intentos de login/TOTP |
-| bloqueado_hasta | `timestamptz` | NULL | Fin del bloqueo temporal |
+| intentos_fallidos | `smallint` | NOT NULL, DEFAULT 0 | Contador de intentos (sin uso: el bloqueo por intentos es un recorte de ADR-0001) |
+| bloqueado_hasta | `timestamptz` | NULL | Fin del bloqueo temporal (sin uso, por el mismo recorte) |
 | activo | `boolean` | NOT NULL, DEFAULT true | Usuario habilitado |
 | creado_en | `timestamptz` | NOT NULL, DEFAULT now() | Auditoría |
 
@@ -1107,8 +1131,6 @@ paths:
       summary: Registrar una transferencia de alto valor
       description: Requiere la funcionalidad REGISTRAR en la empresa activa. Valida RUT (módulo 11), cuenta cargo de la empresa, banco LBTR, monto >= 1 y fecha de curse hábil entre hoy y hoy+15.
       operationId: registrarOperacion
-      parameters:
-        - $ref: '#/components/parameters/XsrfToken'
       requestBody:
         required: true
         content:
@@ -1176,8 +1198,6 @@ paths:
       summary: Firmar un lote de 1 a 10 operaciones
       description: Requiere la funcionalidad FIRMAR, ser APODERADO en la empresa activa y un TOTP válido. Cada operación se evalúa de forma independiente contra sim-firmas-poderes; una firma rechazada no altera el estado de la operación.
       operationId: firmarOperaciones
-      parameters:
-        - $ref: '#/components/parameters/XsrfToken'
       requestBody:
         required: true
         content:
@@ -1238,8 +1258,6 @@ paths:
         - Fecha de curse futura: a cualquier hora; queda LIBERADA con cargo PENDIENTE, que se ejecuta a las 08:00 del día de curse.
         - Timeout del core: se instruye la reversa y la operación queda RECHAZADA, sin reintento.
       operationId: liberarOperaciones
-      parameters:
-        - $ref: '#/components/parameters/XsrfToken'
       requestBody:
         required: true
         content:
@@ -1294,13 +1312,7 @@ components:
       type: apiKey
       in: cookie
       name: TAV_SESSION
-      description: JWT de sesión emitido por POST /auth/login (httpOnly, Secure, SameSite=Strict). Incluye la empresa activa.
-  parameters:
-    XsrfToken:
-      name: X-XSRF-TOKEN
-      in: header
-      required: true
-      schema: { type: string }
+      description: JWT de sesión emitido por POST /auth/login (HttpOnly, SameSite=Strict; Secure según COOKIE_SECURE). Incluye la empresa activa. Ventana deslizante de 15 min y tope de 8 h.
   responses:
     NoAutenticado:
       description: Sesión ausente o expirada
@@ -1427,11 +1439,49 @@ components:
               codigo: { type: string }
 ```
 
+**Autenticación y sesión (HU-01)**
+
+Endpoints públicos del BFF que complementan la especificación anterior. Todos responden `application/json` y, en caso de error, `application/problem+json`.
+
+| Método y ruta | Sesión | Request | Respuesta OK | Errores |
+|---|---|---|---|---|
+| `POST /api/v1/auth/login` | No | `{rut, password}`. El RUT se acepta con o sin puntos y se valida con módulo 11; el password admite hasta 72 bytes | `200 SesionResponse` + `Set-Cookie: TAV_SESSION` | 400 `SOLICITUD_INVALIDA` (`errores[]`: `RUT_INVALIDO`, `OBLIGATORIO`, `LONGITUD_INVALIDA`, `VALOR_INVALIDO`) · 401 `CREDENCIALES_INVALIDAS` · 403 `SIN_EMPRESAS` · 503 `SERVICIO_NO_DISPONIBLE` |
+| `POST /api/v1/auth/logout` | No (idempotente) | — | `204` + cookie borrada (`Max-Age=0`) | — |
+| `GET /api/v1/sesion` | Sí | — | `200 SesionResponse` y renueva la cookie | 401 `NO_AUTENTICADO` |
+| `GET /api/v1/salud` | Sí | — | `200 {estado, servicios}` (503 si alguno está caído) | 401 `NO_AUTENTICADO` |
+| `GET /api/v1/salud/vivo` | No | — | `200 {estado: "UP"}` (healthcheck del BFF) | — |
+
+```yaml
+SesionResponse:
+  type: object
+  properties:
+    usuario: { type: object, properties: { id: { type: string, format: uuid }, rut: { type: string }, nombre: { type: string } } }
+    empresaActiva:
+      type: object
+      description: En la entrega 2, la primera empresa activa del usuario por razón social (HU-02 mínima)
+      properties:
+        id: { type: string, format: uuid }
+        rut: { type: string }
+        razonSocial: { type: string }
+        tipo: { type: string, enum: [DELEGADO, APODERADO] }
+        funcionalidades: { type: array, items: { type: string, enum: [REGISTRAR, FIRMAR, LIBERAR, ANULAR, CONSULTAR] } }
+    empresas: { type: array, items: { type: object, properties: { id: { type: string }, rut: { type: string }, razonSocial: { type: string } } } }
+```
+
+Una petición con sesión vigente renueva la cookie (ventana deslizante de 15 min, con un tope de 8 h desde el login). El 401 de login es siempre el mismo, exista o no el RUT.
+
 **Catálogo de códigos de error de negocio**
 
 | Código | HTTP | Cuándo |
 |---|---|---|
-| `RUT_INVALIDO` | 400 | RUT beneficiario no supera el módulo 11 |
+| `SOLICITUD_INVALIDA` | 400 | Body, parámetros o JSON inválidos; el detalle va en `errores[]` |
+| `RUT_INVALIDO` | 400 | RUT (de login o del beneficiario) que no supera el módulo 11 |
+| `NO_AUTENTICADO` | 401 | Sin cookie de sesión, o con una cookie expirada o manipulada |
+| `CREDENCIALES_INVALIDAS` | 401 | RUT o contraseña incorrectos, o usuario inactivo (mensaje genérico) |
+| `SIN_EMPRESAS` | 403 | Credenciales correctas, pero sin empresas activas |
+| `SERVICIO_NO_DISPONIBLE` | 503 | Un microservicio no responde o falla durante el login |
+| `TOKEN_INTERNO_INVALIDO` | 401 | (Interno, servicio a servicio) JWT interno ausente o inválido |
+| `ACCESO_DENEGADO` | 403 | (Interno) Token sin el contexto de usuario requerido o con otro `usuarioId` |
 | `MONTO_INVALIDO` | 400 | Monto < 1 o no entero |
 | `FECHA_FUERA_RANGO` | 400 | Fecha de curse anterior a hoy o posterior a hoy + 15 |
 | `FECHA_NO_HABIL` | 400 | Sábado, domingo o feriado |

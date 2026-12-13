@@ -121,3 +121,5 @@ Reglas:
 - Registrar los prompts clave de la HU en `prompts.md` (`registrar-prompt`).
 - Añadir la entrada del PR en readme §7.
 - Pasar a "Done" en el Project.
+- Cerrar el issue a mano (`gh issue close <n> --comment "Mergeado en #<pr>"`): `Closes #n` solo cierra automáticamente si el PR se mergea en la rama por defecto (`main`), y los PR van contra la rama de la entrega.
+- Recordatorio para Marco: GitHub no deja aprobar el propio PR. La revisión se deja como **Comment** y el merge se hace con "Create a merge commit".
