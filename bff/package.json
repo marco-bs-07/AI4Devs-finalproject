@@ -1,0 +1,38 @@
+{
+  "name": "tav-bff",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BFF del portal Transferencias de Alto Valor (Banco Austral)",
+  "main": "dist/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "dev:local": "MS_USUARIOS_URL=http://localhost:8081 MS_OPERACIONES_URL=http://localhost:8082 MS_FERIADOS_URL=http://localhost:8083 MS_BANCOS_URL=http://localhost:8084 SIM_FIRMAS_PODERES_URL=http://localhost:8085 SIM_CORE_CUENTAS_URL=http://localhost:8086 tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "lint": "tsc --noEmit && prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "test": "jest"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "helmet": "^9.0.0",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.8",
+    "@types/supertest": "^7.2.1",
+    "jest": "^30.5.2",
+    "prettier": "^3.10.2",
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

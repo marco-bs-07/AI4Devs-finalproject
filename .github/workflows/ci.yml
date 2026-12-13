@@ -71,6 +71,6 @@ jobs:
       - name: docker compose build
         run: |
           if [ -f docker-compose.yml ]; then
-            cp .env.example .env
+            ./scripts/generar-env.sh   # claves aleatorias efímeras, solo para interpolar el compose
             docker compose build
           fi

@@ -1,0 +1,30 @@
+<mat-card appearance="outlined">
+  <mat-card-header>
+    <mat-card-title>Estado de la plataforma</mat-card-title>
+  </mat-card-header>
+  <mat-card-content>
+    @if (salud(); as s) {
+      @switch (s.estado) {
+        @case ('UP') {
+          <p role="status">Todos los servicios están operativos.</p>
+        }
+        @case ('DEGRADADO') {
+          <p role="status">Hay servicios no disponibles.</p>
+        }
+        @default {
+          <p role="status">No hay conexión con el portal.</p>
+        }
+      }
+      <ul>
+        @for (servicio of s.servicios | keyvalue; track servicio.key) {
+          <li>
+            <span>{{ servicio.key }}</span>
+            <strong [class.caido]="servicio.value !== 'UP'">{{ servicio.value }}</strong>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p role="status">Consultando…</p>
+    }
+  </mat-card-content>
+</mat-card>

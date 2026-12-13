@@ -283,7 +283,7 @@ flowchart LR
 
 ### **1.4. Instrucciones de instalación:**
 
-> Instrucciones objetivo. Se validarán y ajustarán en la etapa de desarrollo.
+> Instrucciones validadas con los scaffolds de la entrega 2 (TEC-01). Se actualizan con cada HU.
 
 #### Requisitos
 
@@ -304,18 +304,24 @@ Memoria recomendada para Docker: **6 GB** (6 JVM + PostgreSQL + Node).
 git clone https://github.com/marco-bs-07/AI4Devs-finalproject.git
 cd AI4Devs-finalproject
 
-# 2. Variables de entorno (credenciales locales, claves JWT y de cifrado TOTP)
-cp .env.example .env
+# 2. Variables de entorno: genera .env desde .env.example con claves aleatorias
+#    de desarrollo (contraseñas de BD, secretos JWT y clave de cifrado TOTP)
+./scripts/generar-env.sh
 
-# 3. Construir y levantar
+# 3. Construir y levantar (la primera vez tarda varios minutos)
 docker compose up --build -d
 
-# 4. Verificar que todos los servicios estén "healthy"
+# 4. Verificar que los 9 contenedores estén "healthy"
 docker compose ps
+
+# 5. Abrir el portal: muestra el estado de cada servicio consultado vía BFF
+#    http://localhost:4200   (o: curl http://localhost:4200/api/v1/salud)
 ```
 
+Para reiniciar los datos: `docker compose down -v` (borra el volumen; al volver a levantar se recrean schemas y semillas). Si se regenera `.env`, también hay que borrar el volumen, porque las contraseñas de BD se fijan al crearlo.
+
 Al arrancar:
-1. PostgreSQL ejecuta `db/init/01-schemas.sql`, que crea un **schema y un usuario por servicio**.
+1. PostgreSQL ejecuta `db/init/01-schemas.sh`, que crea un **schema y un usuario por servicio**, con permisos solo sobre su schema.
 2. Cada microservicio ejecuta sus **migraciones Flyway** (`V*__*.sql`) y, con el perfil `local`, sus **semillas** (`db/seed`).
 3. El frontend (nginx) publica el portal en `http://localhost:4200` y redirige `/api` al BFF.
 
@@ -358,15 +364,27 @@ Catálogos: bancos ficticios (Banco Cordillera, Banco Valle Central y Banco Lito
 #### Token virtual
 
 - Web: abrir `http://localhost:4200/token-virtual` y elegir el usuario.
-- CLI: `docker compose run --rm token-virtual --rut 13.579.246-2`
+- La CLI queda fuera de alcance (recorte, ADR-0001).
 
 #### Tests
 
 ```bash
-docker compose -f docker-compose.test.yml up --abort-on-container-exit   # suite completa
-cd services/ms-operaciones && ./mvnw verify                             # un microservicio
-cd bff && npm test                                                      # BFF
-cd frontend && npm test && npm run e2e                                  # frontend + e2e
+cd services && ./mvnw verify                      # los 6 servicios: unitarios (*Test) + integración (*IT, Testcontainers; requiere Docker)
+cd services && ./mvnw -pl ms-operaciones -am verify   # un solo servicio
+cd bff && npm test                                # BFF (Jest + Supertest)
+cd frontend && npm test                           # frontend (Jest + Angular Testing Library)
+```
+
+El E2E (Playwright) se agrega con HU-03 y se ejecuta en local con el stack levantado (recorte: no corre en CI).
+
+#### Desarrollo sin Docker para el BFF o el frontend
+
+```bash
+# Solo postgres y los microservicios, con sus puertos publicados en el host
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d \
+  ms-usuarios ms-operaciones ms-feriados ms-bancos sim-firmas-poderes sim-core-cuentas
+cd bff && npm install && npm run dev:local        # BFF en :3000 apuntando a localhost:8081..8086
+cd frontend && npm install && npm start           # http://localhost:4200 con proxy /api → localhost:3000
 ```
 
 ---

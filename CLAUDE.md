@@ -39,12 +39,13 @@ db/init/    docs/{adr,specs,openapi}/    docker-compose*.yml    .github/
 No se crean carpetas de nivel superior nuevas sin un ADR.
 
 ## Comandos
-<!-- Se completa al crear los scaffolds. -->
+
 | Qué | Comando |
 |---|---|
-| Levantar todo | `docker compose up -d --build` y después `docker compose ps` (todo `healthy`) |
+| Variables locales (una vez) | `./scripts/generar-env.sh` |
+| Levantar todo | `docker compose up -d --build` y después `docker compose ps` (todo `healthy`); portal en `http://localhost:4200` |
 | Reiniciar datos | `docker compose down -v` |
-| Tests de un servicio Java | `cd services/<svc> && ./mvnw verify` |
+| Tests Java | `cd services && ./mvnw verify` (todos) o `./mvnw -pl <svc> -am verify` (uno) |
 | Tests del BFF | `cd bff && npm test` |
 | Tests del frontend | `cd frontend && npm test` |
 | E2E | `cd frontend && npm run e2e` (Playwright, con el stack levantado) |

@@ -1,0 +1,19 @@
+# Desarrollo: publica los puertos de todos los servicios en el host (Swagger UI en /swagger-ui.html).
+# Uso: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+services:
+  postgres:
+    ports: ["5432:5432"]
+  ms-usuarios:
+    ports: ["8081:8081"]
+  ms-operaciones:
+    ports: ["8082:8082"]
+  ms-feriados:
+    ports: ["8083:8083"]
+  ms-bancos:
+    ports: ["8084:8084"]
+  sim-firmas-poderes:
+    ports: ["8085:8085"]
+  sim-core-cuentas:
+    ports: ["8086:8086"]
+  bff:
+    ports: ["3000:3000"]

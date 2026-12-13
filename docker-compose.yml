@@ -1,0 +1,141 @@
+# Transferencias de Alto Valor - despliegue local (readme §2.4).
+# Solo el frontend publica un puerto (4200). Para desarrollo: -f docker-compose.yml -f docker-compose.dev.yml
+# Variables: ejecutar scripts/generar-env.sh (o copiar .env.example y completarlo).
+
+name: tav
+
+x-servicio-java: &servicio-java
+  restart: unless-stopped
+  networks: [tav-net]
+  depends_on:
+    postgres:
+      condition: service_healthy
+  mem_limit: 768m
+  healthcheck: &healthcheck-java
+    test: ["CMD-SHELL", "wget -qO- http://localhost:$${PORT}/actuator/health | grep -q '\"UP\"'"]
+    interval: 10s
+    timeout: 3s
+    retries: 12
+    start_period: 30s
+
+x-entorno-java: &entorno-java
+  DB_URL: jdbc:postgresql://postgres:5432/tav
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local,demo}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    networks: [tav-net]
+    environment:
+      POSTGRES_DB: tav
+      POSTGRES_USER: tav_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD - ejecuta scripts/generar-env.sh}
+      DB_PASSWORD_USUARIOS: ${DB_PASSWORD_USUARIOS:?falta DB_PASSWORD_USUARIOS}
+      DB_PASSWORD_OPERACIONES: ${DB_PASSWORD_OPERACIONES:?falta DB_PASSWORD_OPERACIONES}
+      DB_PASSWORD_FERIADOS: ${DB_PASSWORD_FERIADOS:?falta DB_PASSWORD_FERIADOS}
+      DB_PASSWORD_BANCOS: ${DB_PASSWORD_BANCOS:?falta DB_PASSWORD_BANCOS}
+      DB_PASSWORD_PODERES: ${DB_PASSWORD_PODERES:?falta DB_PASSWORD_PODERES}
+      DB_PASSWORD_CORE: ${DB_PASSWORD_CORE:?falta DB_PASSWORD_CORE}
+      TZ: America/Santiago
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tav_admin -d tav"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ms-usuarios:
+    <<: *servicio-java
+    build: { context: ./services, args: { SERVICIO: ms-usuarios } }
+    image: tav/ms-usuarios
+    environment:
+      <<: *entorno-java
+      PORT: 8081
+      DB_USER: usuarios
+      DB_PASSWORD: ${DB_PASSWORD_USUARIOS:?falta DB_PASSWORD_USUARIOS}
+
+  ms-operaciones:
+    <<: *servicio-java
+    build: { context: ./services, args: { SERVICIO: ms-operaciones } }
+    image: tav/ms-operaciones
+    environment:
+      <<: *entorno-java
+      PORT: 8082
+      DB_USER: operaciones
+      DB_PASSWORD: ${DB_PASSWORD_OPERACIONES:?falta DB_PASSWORD_OPERACIONES}
+
+  ms-feriados:
+    <<: *servicio-java
+    build: { context: ./services, args: { SERVICIO: ms-feriados } }
+    image: tav/ms-feriados
+    environment:
+      <<: *entorno-java
+      PORT: 8083
+      DB_USER: feriados
+      DB_PASSWORD: ${DB_PASSWORD_FERIADOS:?falta DB_PASSWORD_FERIADOS}
+
+  ms-bancos:
+    <<: *servicio-java
+    build: { context: ./services, args: { SERVICIO: ms-bancos } }
+    image: tav/ms-bancos
+    environment:
+      <<: *entorno-java
+      PORT: 8084
+      DB_USER: bancos
+      DB_PASSWORD: ${DB_PASSWORD_BANCOS:?falta DB_PASSWORD_BANCOS}
+
+  sim-firmas-poderes:
+    <<: *servicio-java
+    build: { context: ./services, args: { SERVICIO: sim-firmas-poderes } }
+    image: tav/sim-firmas-poderes
+    environment:
+      <<: *entorno-java
+      PORT: 8085
+      DB_USER: poderes
+      DB_PASSWORD: ${DB_PASSWORD_PODERES:?falta DB_PASSWORD_PODERES}
+
+  sim-core-cuentas:
+    <<: *servicio-java
+    build: { context: ./services, args: { SERVICIO: sim-core-cuentas } }
+    image: tav/sim-core-cuentas
+    environment:
+      <<: *entorno-java
+      PORT: 8086
+      DB_USER: core
+      DB_PASSWORD: ${DB_PASSWORD_CORE:?falta DB_PASSWORD_CORE}
+
+  bff:
+    build: ./bff
+    image: tav/bff
+    restart: unless-stopped
+    networks: [tav-net]
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      TZ: America/Santiago
+    depends_on:
+      ms-usuarios: { condition: service_healthy }
+      ms-operaciones: { condition: service_healthy }
+      ms-feriados: { condition: service_healthy }
+      ms-bancos: { condition: service_healthy }
+      sim-firmas-poderes: { condition: service_healthy }
+      sim-core-cuentas: { condition: service_healthy }
+
+  frontend:
+    build: ./frontend
+    image: tav/frontend
+    restart: unless-stopped
+    networks: [tav-net]
+    ports:
+      - "4200:80"
+    depends_on:
+      bff: { condition: service_healthy }
+
+networks:
+  tav-net:
+
+volumes:
+  pgdata:
