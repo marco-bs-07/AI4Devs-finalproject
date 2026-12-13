@@ -9,7 +9,7 @@ import type { GestorSesion } from '../seguridad/gestorSesion';
 
 const MAX_BYTES_PASSWORD = 72; // bcrypt ignora lo que excede 72 bytes
 
-const LoginSchema = z.object({ rut: z.string(), password: z.string().min(1) });
+const LoginSchema = z.object({ rut: z.string().trim().min(1), password: z.string().min(1) });
 
 /** Campo ausente o vacío → OBLIGATORIO; tipo incorrecto → VALOR_INVALIDO (catálogo del readme §4). */
 function codigoDe(issue: z.core.$ZodIssue, body: unknown): string {

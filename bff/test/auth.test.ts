@@ -148,6 +148,7 @@ describe('POST /api/v1/auth/login', () => {
   it.each([
     ['sin cuerpo', {}, 'rut', 'OBLIGATORIO'],
     ['password vacía', { rut: '12345678-5', password: '' }, 'password', 'OBLIGATORIO'],
+    ['RUT vacío o en blanco', { rut: '  ', password: PASSWORD }, 'rut', 'OBLIGATORIO'],
     ['RUT numérico', { rut: 12345678, password: PASSWORD }, 'rut', 'VALOR_INVALIDO'],
     ['RUT con DV erróneo', { rut: '12.345.678-9', password: PASSWORD }, 'rut', 'RUT_INVALIDO'],
   ])('%s → errores[] con el código del catálogo', async (_caso, cuerpo, campo, codigo) => {
