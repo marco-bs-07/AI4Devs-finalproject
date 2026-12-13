@@ -182,11 +182,11 @@ Revisado por el agente `analista-qa`. Sus hallazgos están incorporados.
 | T2 | El BFF normaliza `k`→`K` antes de llamar a ms-usuarios (RUT sintético) | BFF | `auth.test.ts` (el servidor falso verifica el body) |
 | T3 | Autenticar: OK / clave errónea / inexistente / inactivo → la misma excepción, y bcrypt se invoca **exactamente 1 vez** en todos los casos | unit | `AutenticarUseCaseTest` (spy de `PasswordHasherPort`) |
 | T4 | Empresas: empresa inactiva excluida, relación inactiva excluida, orden por razón social | unit + integ | `ListarEmpresasUseCaseTest`, `UsuariosControllerIT` |
-| T5 | Migración + semilla (6 usuarios, 2 empresas, funcionalidades) + trigger FIRMAR solo APODERADO | integ | `SemillaUsuariosIT` |
-| T6 | JWT interno: sin Bearer, firma con otra clave, `alg:none`, `iss`/`aud` erróneos, sin `exp`, expirado (−61 s y −6 s con tolerancia de 5 s) → 401 `TOKEN_INTERNO_INVALIDO` | unit/integ | `JwtInternoFilterTest` (librería) + 1 smoke por servicio |
-| T7 | Health sin token → 200; `/actuator/info`, `/actuator/healthx` y variantes con `..` → 401/404 | integ | `JwtInternoFilterTest` |
+| T5 | Migración + semilla (6 usuarios, 2 empresas, funcionalidades) + trigger FIRMAR solo APODERADO | integ | `UsuariosControllerIT` (semilla y triggers en ambos sentidos) |
+| T6 | JWT interno: sin Bearer, firma con otra clave, `alg:none`, `iss`/`aud` erróneos, sin `exp`, expirado (−61 s y −6 s con tolerancia de 5 s) → 401 `TOKEN_INTERNO_INVALIDO` | unit/integ | `JwtInternoTest`, `FiltroJwtInternoTest` (tav-comun) + `*ApplicationIT` de cada servicio (401 sin token) |
+| T7 | Health sin token → 200; `/actuator/info`, `/actuator/healthx` y variantes con `..` → 401/404 | unit | `FiltroJwtInternoTest` |
 | T8 | Token de servicio en `/empresas` → 403 (no 500); IDOR (Ana pide las de Elena) → 403; `{id}` no UUID → 400 | integ | `UsuariosControllerIT` |
-| T9 | Password de más de 72 bytes o vacía → 400 (Java y BFF) | unit + BFF | `AutenticarRequestTest`, `auth.test.ts` |
+| T9 | Password de más de 72 bytes o vacía → 400 (Java y BFF) | integ + BFF | `UsuariosControllerIT` (`validaRutPasswordYCuerpo`), `auth.test.ts` |
 | T10 | Login OK: `Set-Cookie` `TAV_SESSION; HttpOnly; SameSite=Strict; Path=/`, sin `Domain`, `Secure` según config; body `SesionResponse` | BFF | `auth.test.ts` |
 | T11 | 401 genérico (clave errónea o inexistente). `SIN_EMPRESAS` solo con la clave correcta | BFF | `auth.test.ts` |
 | T12 | 503 en `autenticar` o en `/empresas` (500 o timeout) → **sin** `Set-Cookie` | BFF | `auth.test.ts` |
