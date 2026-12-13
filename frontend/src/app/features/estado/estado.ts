@@ -4,14 +4,14 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { MatCardModule } from '@angular/material/card';
 import { SaludService } from '../../core/salud/salud.service';
 
-/** Pantalla inicial del scaffold: muestra que frontend → BFF → microservicios están conectados. */
+/** Estado de la plataforma (requiere sesión): muestra que frontend → BFF → microservicios están conectados. */
 @Component({
-  selector: 'app-inicio',
+  selector: 'app-estado',
   imports: [MatCardModule, KeyValuePipe],
-  templateUrl: './inicio.html',
-  styleUrl: './inicio.scss',
+  templateUrl: './estado.html',
+  styleUrl: './estado.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class Inicio {
+export class Estado {
   protected readonly salud = toSignal(inject(SaludService).consultar());
 }

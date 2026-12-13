@@ -1,0 +1,19 @@
+.contenedor {
+  display: flex;
+  justify-content: center;
+  padding: 64px 16px;
+}
+mat-card {
+  width: 100%;
+  max-width: 400px;
+}
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+.error {
+  color: #c62828;
+  margin: 0;
+}

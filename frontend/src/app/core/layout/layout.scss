@@ -1,0 +1,27 @@
+.espacio {
+  flex: 1;
+}
+.empresa,
+.usuario {
+  font-size: 14px;
+  margin-right: 16px;
+}
+.cuerpo {
+  display: flex;
+  min-height: calc(100vh - 64px);
+}
+nav {
+  width: 200px;
+  border-right: 1px solid #e0e0e0;
+}
+.activo {
+  font-weight: 600;
+}
+.sin-funcionalidades {
+  padding: 16px;
+  color: #666;
+}
+main {
+  flex: 1;
+  padding: 24px;
+}

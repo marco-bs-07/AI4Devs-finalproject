@@ -2,16 +2,16 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { render, screen } from '@testing-library/angular';
-import { Inicio } from './inicio';
+import { Estado } from './estado';
 
 async function renderizar() {
-  const vista = await render(Inicio, {
+  const vista = await render(Estado, {
     providers: [provideHttpClient(), provideHttpClientTesting()],
   });
   return { vista, http: TestBed.inject(HttpTestingController) };
 }
 
-describe('Inicio', () => {
+describe('Estado', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
   it('muestra el estado de cada servicio cuando todo está UP', async () => {
