@@ -1020,13 +1020,14 @@ Transferencia de alto valor. Agregado raíz del dominio.
 | Atributo | Tipo | Restricciones | Descripción |
 |---|---|---|---|
 | id | `uuid` | PK | Identificador interno |
-| numero | `bigint` | NOT NULL, UNIQUE, `GENERATED ALWAYS AS IDENTITY` | Número visible para el usuario |
+| numero | `bigint` | NOT NULL, UNIQUE, `GENERATED ALWAYS AS IDENTITY (START WITH 1000)` | Número visible para el usuario |
 | empresa_id | `uuid` | NOT NULL, índice | Empresa dueña (ref. lógica) |
 | rut_empresa | `varchar(12)` | NOT NULL | Copia para auditoría y para consultar poderes |
 | cuenta_cargo | `varchar(20)` | NOT NULL | Cuenta corriente de origen |
 | rut_beneficiario | `varchar(12)` | NOT NULL | RUT validado con módulo 11 |
 | nombre_beneficiario | `varchar(120)` | NOT NULL | Nombre del beneficiario |
 | banco_abono_codigo | `varchar(3)` | NOT NULL | Banco destino (ref. lógica a ms-bancos) |
+| banco_abono_nombre | `varchar(120)` | NOT NULL | Nombre del banco al registrar (HU-03): la consulta no depende de ms-bancos |
 | cuenta_abono | `varchar(20)` | NOT NULL | Cuenta destino |
 | monto | `numeric(15,0)` | NOT NULL, CHECK (monto >= 1) | Monto en CLP |
 | moneda | `char(3)` | NOT NULL, DEFAULT 'CLP' | Moneda |
@@ -1042,7 +1043,9 @@ Transferencia de alto valor. Agregado raíz del dominio.
 | creado_en / actualizado_en | `timestamptz` | NOT NULL | Auditoría |
 | version | `integer` | NOT NULL, DEFAULT 0 | Bloqueo optimista (`@Version`) |
 
-Índices: `(empresa_id, estado)` para las bandejas, `(fecha_curse, estado)` para los jobs y `(estado_cargo)` para la conciliación.
+Índices: `(empresa_id, estado)` para las bandejas, `(fecha_curse, estado)` para los jobs y `(estado_cargo)` para la conciliación (parcial: solo `PENDIENTE` y `EN_PROCESO`).
+
+> **Estado de implementación (HU-03):** existen `operacion` (V2) e `historial_estado` (V3). `firma` y `shedlock`, y las semillas de operaciones en distintos estados, se crean con las HU que las usan (HU-04 y HU-05).
 
 #### `operaciones.firma`
 Firma **aceptada** de un apoderado sobre una operación. Las firmas rechazadas no se guardan aquí; quedan en `historial_estado` como evento `FIRMA_RECHAZADA`.
@@ -1152,7 +1155,12 @@ paths:
   /operaciones:
     post:
       summary: Registrar una transferencia de alto valor
-      description: Requiere la funcionalidad REGISTRAR en la empresa activa. Valida RUT (módulo 11), cuenta cargo de la empresa, banco LBTR, monto >= 1 y fecha de curse hábil entre hoy y hoy+15.
+      description: >-
+        Requiere la funcionalidad REGISTRAR en la empresa activa (HU-03). Orden de validación: funcionalidad (403);
+        formato de los campos y rango de la fecha (400, todos los errores juntos); corte de las 16:00 y cuenta abono
+        igual a la cargo (422); día hábil (ms-feriados, 400); banco LBTR (ms-bancos, 422); cuenta de la empresa
+        (sim-core-cuentas, 422). La empresa y el usuario salen de la sesión: cualquier otro campo del body se
+        ignora. No hay control de duplicados. Sin cabecera Location hasta que exista el GET de la operación (HU-06).
       operationId: registrarOperacion
       requestBody:
         required: true
@@ -1170,9 +1178,7 @@ paths:
               glosa: "Pago proveedor octubre"
       responses:
         '201':
-          description: Operación registrada
-          headers:
-            Location: { schema: { type: string }, example: /api/v1/operaciones/3f6c1d2e-8b7a-4c1e-9a55-2f1d0b6e7a10 }
+          description: Operación registrada (REGISTRADA, SIN_CARGO). El número es correlativo desde 1000.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Operacion' }
@@ -1183,6 +1189,7 @@ paths:
                 rutBeneficiario: "76543210-3"
                 nombreBeneficiario: "Servicios Andes SpA"
                 bancoAbonoCodigo: "102"
+                bancoAbonoNombre: "Banco Cordillera"
                 cuentaAbono: "987654321"
                 monto: 120000000
                 fechaCurse: "2026-10-27"
@@ -1191,7 +1198,11 @@ paths:
                 estadoCargo: SIN_CARGO
                 creadoEn: "2026-10-25T10:15:30-03:00"
         '400':
-          description: Error de validación
+          description: >-
+            Error de validación. errores[] trae {campo, codigo} con OBLIGATORIO, VALOR_INVALIDO, LONGITUD_INVALIDA,
+            RUT_INVALIDO, MONTO_INVALIDO, FECHA_FUERA_RANGO o FECHA_NO_HABIL. Con un solo error de negocio
+            (RUT_INVALIDO, MONTO_INVALIDO, FECHA_FUERA_RANGO, FECHA_NO_HABIL) el codigo principal es ese; si no,
+            SOLICITUD_INVALIDA.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problema' }
@@ -1207,14 +1218,22 @@ paths:
         '401': { $ref: '#/components/responses/NoAutenticado' }
         '403': { $ref: '#/components/responses/SinFuncionalidad' }
         '422':
-          description: Regla de negocio incumplida (cuenta cargo ajena a la empresa, banco no participa en LBTR)
+          description: >-
+            Regla de negocio incumplida: CORTE_HORARIO (fecha de hoy desde las 16:00 de Chile),
+            CUENTA_ABONO_IGUAL_CARGO (banco 101 y la misma cuenta), CUENTA_NO_PERTENECE (cuenta ajena o inexistente)
+            o BANCO_NO_PARTICIPA (inexistente, no vigente o sin LBTR). errores[] indica el campo.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problema' }
               example:
-                title: Cuenta cargo no pertenece a la empresa
+                title: Regla de negocio no cumplida
                 status: 422
                 codigo: CUENTA_NO_PERTENECE
+                errores:
+                  - campo: cuentaCargo
+                    codigo: CUENTA_NO_PERTENECE
+        '503':
+          description: ms-operaciones, ms-feriados, ms-bancos o sim-core-cuentas no responden (SERVICIO_NO_DISPONIBLE); no se crea la operación
 
   /operaciones/firmas:
     post:
@@ -1356,14 +1375,14 @@ components:
       type: object
       required: [cuentaCargo, rutBeneficiario, nombreBeneficiario, bancoAbonoCodigo, cuentaAbono, monto, fechaCurse]
       properties:
-        cuentaCargo: { type: string, maxLength: 20, pattern: '^[0-9]+$' }
-        rutBeneficiario: { type: string, pattern: '^[0-9]{7,8}-[0-9Kk]$', description: Sin puntos, con guion; se valida módulo 11 }
-        nombreBeneficiario: { type: string, minLength: 2, maxLength: 120 }
+        cuentaCargo: { type: string, pattern: '^[0-9]{1,20}$' }
+        rutBeneficiario: { type: string, description: 'Módulo 11. El BFF acepta puntos y k minúscula y lo normaliza a 76543210-3 antes de enviarlo a ms-operaciones, que exige el formato sin puntos y con guion' }
+        nombreBeneficiario: { type: string, minLength: 2, maxLength: 120, description: Se recortan los espacios de los extremos }
         bancoAbonoCodigo: { type: string, pattern: '^[0-9]{3}$' }
-        cuentaAbono: { type: string, maxLength: 20, pattern: '^[0-9]+$' }
-        monto: { type: integer, format: int64, minimum: 1, description: Pesos chilenos sin decimales }
-        fechaCurse: { type: string, format: date }
-        glosa: { type: string, maxLength: 100 }
+        cuentaAbono: { type: string, pattern: '^[0-9]{1,20}$' }
+        monto: { type: integer, format: int64, minimum: 1, maximum: 999999999999999, description: 'Pesos chilenos, entero JSON (sin strings ni decimales). El máximo es el límite técnico de numeric(15,0); RN-03 no fija un máximo de negocio' }
+        fechaCurse: { type: string, format: date, description: Hábil, entre hoy y hoy+15 (hora de Chile); desde las 16:00 no puede ser hoy }
+        glosa: { type: string, maxLength: 100, nullable: true, description: Vacía o solo espacios se guarda como null }
     Operacion:
       type: object
       properties:
@@ -1373,6 +1392,7 @@ components:
         rutBeneficiario: { type: string }
         nombreBeneficiario: { type: string }
         bancoAbonoCodigo: { type: string }
+        bancoAbonoNombre: { type: string, description: Nombre del banco al momento del registro }
         cuentaAbono: { type: string }
         monto: { type: integer, format: int64 }
         fechaCurse: { type: string, format: date }
@@ -1499,7 +1519,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 
 | Método y ruta | Respuesta OK | Errores |
 |---|---|---|
-| `GET /api/v1/catalogos/feriados[?desde=&hasta=]` | `200 {hoy, desde, hasta, feriados: [{fecha, descripcion}]}`. Sin parámetros, el rango es hoy..hoy+15 (RN-04), con `hoy` en hora de Chile: el selector de fecha no depende de la zona del navegador | 401 `NO_AUTENTICADO` · 400 `SOLICITUD_INVALIDA` (`OBLIGATORIO`, `VALOR_INVALIDO`, `RANGO_INVALIDO`) · 422 `CALENDARIO_NO_DISPONIBLE` · 503 |
+| `GET /api/v1/catalogos/feriados[?desde=&hasta=]` | `200 {hoy, fechaMinimaCurse, desde, hasta, feriados: [{fecha, descripcion}]}`. Sin parámetros, el rango es hoy..hoy+15 (RN-04), con `hoy` en hora de Chile: el selector de fecha no depende de la zona del navegador. `fechaMinimaCurse` es hoy antes de las 16:00 y mañana desde las 16:00 (HU-03); es una ayuda para el selector, la regla la impone ms-operaciones con `CORTE_HORARIO` | 401 `NO_AUTENTICADO` · 400 `SOLICITUD_INVALIDA` (`OBLIGATORIO`, `VALOR_INVALIDO`, `RANGO_INVALIDO`) · 422 `CALENDARIO_NO_DISPONIBLE` · 503 |
 | `GET /api/v1/catalogos/bancos?servicio=LBTR\|TEF` | `200 [{codigo, nombre}]`: bancos vigentes y habilitados en el servicio, ordenados por nombre | 401 · 400 (`servicio`: `OBLIGATORIO` o `VALOR_INVALIDO`) · 503 |
 | `GET /api/v1/catalogos/cuentas` | `200 [{numero, moneda}]`: cuentas de la **empresa activa** (el RUT sale de la sesión; los parámetros se ignoran). Incluye las bloqueadas y no trae saldo: el saldo solo se muestra al liberar y el bloqueo lo controla el core al cargar | 401 · 503 |
 
@@ -1522,14 +1542,17 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | `CARGO_REVERSADO` | 409 | (Interno) El cargo de la operación ya fue reversado |
 | `TIEMPO_EXCEDIDO` | 504 | (Interno) Escenario forzado de timeout del core; el cargo no se aplica |
 | `ACCESO_DENEGADO` | 403 | (Interno) Token de servicio fuera de las rutas declaradas, o token de usuario con otro `usuarioId` |
-| `MONTO_INVALIDO` | 400 | Monto < 1 o no entero |
-| `FECHA_FUERA_RANGO` | 400 | Fecha de curse anterior a hoy o posterior a hoy + 15 |
+| `MONTO_INVALIDO` | 400 | Monto < 1, no entero (texto o decimal) o mayor que 999.999.999.999.999 |
+| `FECHA_FUERA_RANGO` | 400 | Fecha de curse anterior a hoy o posterior a hoy + 15, o fuera del calendario cargado |
+| `OBLIGATORIO` · `VALOR_INVALIDO` · `LONGITUD_INVALIDA` | 400 (en `errores[]`) | Campo ausente o vacío · formato o tipo incorrecto · largo fuera de lo permitido |
 | `FECHA_NO_HABIL` | 400 | Sábado, domingo o feriado |
 | `LOTE_INVALIDO` | 400 | 0 o más de 10 operaciones, o IDs repetidos |
 | `TOTP_INVALIDO` | 401 | Código incorrecto, expirado o ya usado |
 | `SIN_FUNCIONALIDAD` | 403 | El usuario no tiene la funcionalidad (o no es apoderado, para firmar) |
 | `CUENTA_NO_PERTENECE` | 422 | Cuenta cargo no es de la empresa activa |
 | `BANCO_NO_PARTICIPA` | 422 | Banco inexistente, no vigente o fuera de LBTR |
+| `CORTE_HORARIO` | 422 | Registro con fecha de curse = hoy desde las 16:00 (hora de Chile) |
+| `CUENTA_ABONO_IGUAL_CARGO` | 422 | Banco abono 101 (Austral) y cuenta abono igual a la cuenta cargo |
 | `SIN_PODERES` | por operación | Firmante sin grupo en la cuenta |
 | `MONTO_EXCEDIDO` | por operación | Ningún grupo del firmante cubre el monto |
 | `FIRMA_DUPLICADA` | por operación | El usuario ya firmó la operación |
@@ -1596,9 +1619,10 @@ Característica: Registro de transferencia de alto valor
       nombre "Servicios Andes SpA", banco "Banco Cordillera", cuenta abono "987654321",
       monto "120.000.000" y fecha de curse "2026-10-27"
     Y presiona "Registrar"
-    Entonces la operación se crea en estado "REGISTRADA" con un número de operación
-    Y se muestra el mensaje "Operación N° 1024 registrada"
-    Y aparece en la bandeja de firma de los apoderados de la empresa
+    Entonces la operación se crea en estado "REGISTRADA", con estado de cargo "SIN_CARGO" y un número correlativo (desde 1000)
+    Y se muestra el mensaje "Operación N° {numero} registrada" y el formulario se limpia
+    Y el historial guarda el evento "REGISTRO" con el usuario de Ana
+    Y queda disponible para la bandeja de firma de los apoderados (HU-04)
 
   Escenario: RUT inválido
     Cuando ingresa el RUT beneficiario "76.543.210-9"
@@ -1614,6 +1638,21 @@ Característica: Registro de transferencia de alto valor
     Cuando intenta seleccionar "2026-11-11" (hoy + 16 días)
     Entonces la fecha no se puede seleccionar
     Y si la petición llega al backend, responde con el error "FECHA_FUERA_RANGO"
+
+  Escenario: Fecha de hoy después del corte de las 16:00
+    Dado que son las 16:00 o más (hora de Chile)
+    Cuando registra con fecha de curse igual a hoy
+    Entonces el backend responde 422 con el código "CORTE_HORARIO" y no se crea la operación
+    Y el selector de fecha empieza en el próximo día hábil
+
+  Escenario: Cuenta abono igual a la cuenta cargo
+    Cuando elige el banco "Banco Austral" (101) y la cuenta abono "0011223344", igual a la cuenta cargo
+    Entonces el backend responde 422 con el código "CUENTA_ABONO_IGUAL_CARGO"
+    Pero con otra cuenta de la misma empresa en Banco Austral ("0011223345") la operación se registra
+
+  Escenario: Operaciones duplicadas
+    Cuando registra dos veces la misma operación
+    Entonces se crean dos operaciones con números distintos (el control lo hace el usuario al firmar y liberar)
 
   Escenario: Monto menor al mínimo
     Cuando ingresa el monto "0"
@@ -1639,6 +1678,9 @@ Característica: Registro de transferencia de alto valor
 - El selector de banco muestra solo los bancos que participan en LBTR (ms-bancos).
 - El selector de fecha deshabilita fines de semana, feriados (ms-feriados) y fechas fuera de rango.
 - Se guarda el evento `REGISTRO` en el historial.
+- El banco abono debe estar vigente y con LBTR habilitado; si no, 422 `BANCO_NO_PARTICIPA`. Si un servicio de catálogo no responde, 503 `SERVICIO_NO_DISPONIBLE` y no se crea la operación.
+- La cuenta cargo bloqueada se puede registrar: el bloqueo lo controla el core al liberar (HU-12a).
+- Spec técnica y plan de pruebas: `docs/specs/HU-03-registro.md`.
 
 **Definition of Done:** criterios de aceptación automatizados (unitarios, integración y e2e del escenario feliz), validaciones replicadas en el backend, OpenAPI actualizada y revisión de código aprobada.
 
@@ -1881,7 +1923,7 @@ Característica: Liberación de operaciones
    | Banco abono | `mat-select` (solo LBTR) | requerido |
    | Cuenta abono | input numérico | requerido, solo dígitos, máximo 20 |
    | Monto | input con formato de miles CLP | requerido, entero ≥ 1 |
-   | Fecha de curse | `mat-datepicker` con `dateFilter` | requerida, entre hoy y hoy + 15, `diaHabilValidator` |
+   | Fecha de curse | `mat-datepicker` con `dateFilter`, `min = fechaMinimaCurse` del BFF | requerida, entre hoy y hoy + 15, `fechaHabilValidator` |
    | Glosa | textarea | opcional, máximo 100 |
 
 3. **Selector de fecha:**
@@ -1904,6 +1946,8 @@ Característica: Liberación de operaciones
 - Los mensajes de error coinciden con el catálogo de la sección 4.
 - La pantalla se usa sin desbordes ni scroll horizontal desde 360 px de ancho.
 
+**Implementado en HU-03.** El E2E (`frontend/e2e/registro.spec.ts`) termina en el mensaje de éxito: la consulta de la operación es de HU-06. La fecha se escribe o elige como `dd-mm-aaaa` y se envía como `yyyy-MM-dd`, sin desfase por la zona del navegador.
+
 **Tests**
 - **Unitarios:** `rutValidator` (válidos, inválidos, DV `K`/`k`, con y sin puntos), `diaHabilValidator` y `RutPipe`.
 - **Componente** con Angular Testing Library: envío feliz, error 400 mapeado a un campo y botón deshabilitado.
@@ -1924,6 +1968,8 @@ Característica: Liberación de operaciones
 | Dependencias | `db/init/01-schemas.sh` (schema y usuario `operaciones`) |
 
 **Descripción.** Crear con Flyway, en `ms-operaciones`, las tablas `operacion`, `firma` e `historial_estado` y la tabla de ShedLock, con todas las restricciones e índices de la sección 3. Añadir semillas para el perfil `local`.
+
+> **Avance (HU-03):** hechas `V2__operacion.sql` (con los índices) y `V3__historial_estado.sql`; la numeración empieza en V2 porque `V1__baseline.sql` ya existía. `firma`, `shedlock` y las semillas de operaciones se agregan con HU-04 y HU-05.
 
 **Alcance**
 1. `db/init/01-schemas.sh` (PostgreSQL, ya creado en TEC-01):
@@ -1987,4 +2033,11 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
 - **Qué incluye:** ms-feriados (feriados 2026–2027, regla de día hábil, caché Caffeine), ms-bancos (habilitación por servicio LBTR/TEF), y en el BFF `GET /api/v1/catalogos/feriados` y `/bancos`.
 - **Decisiones de Marco:** el 31-12 como feriado bancario, dos marcas por banco (vigente y habilitado por servicio), calendario solo hasta 2027 y, al revisar el PR, el 17 de septiembre como feriado adicional.
 - **Revisión:** 11 hallazgos; entre ellos, el BFF reenviaba campos internos del servicio (`instance`), el rango por defecto de feriados se cacheaba aunque depende del día, y el conversor de enums de Spring aceptaba `" LBTR "`.
+- **Merge:** 2026-12-13, en `feature/entrega-2-marco-bello`.
+
+**Pull Request 3 · [#18](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/18) · HU-12a: simulador del core de cuentas (catálogo, cargo, reversa)**
+
+- **Qué incluye:** sim-core-cuentas con `GET /cuentas?rutTitular=`, `POST /cargos` idempotente por operación (OK, `SALDO_INSUFICIENTE`, `CUENTA_BLOQUEADA` o timeout forzado), `POST /cargos/{id}/reversa` y `GET /cargos/{id}` para la conciliación; en el BFF, `GET /api/v1/catalogos/cuentas` sin saldo ni estado.
+- **Decisiones de Marco:** con timeout el cargo no se aplica; el catálogo no filtra por estado (el bloqueo lo controla el core al cargar); el saldo solo se muestra al liberar; la reversa siempre se permite; RUT sin puntos y con guion.
+- **Revisión:** 10 hallazgos en la primera pasada. El principal: una reversa `NO_APLICA` podía adelantarse a un cargo en curso. Se corrigió con un bloqueo por operación (`pg_advisory_xact_lock`) y un registro de reversas sin cargo, y se comprobó por mutación que el test falla sin el bloqueo. La segunda pasada aprobó con 4 cambios menores.
 - **Merge:** 2026-12-13, en `feature/entrega-2-marco-bello`.
