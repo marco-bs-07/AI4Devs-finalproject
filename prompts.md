@@ -30,6 +30,7 @@ Avisame cuando estes listo con la tarea, ante cualquier duda me vas realizando l
 5. [Historias de usuario](#5-historias-de-usuario)
 6. [Tickets de trabajo](#6-tickets-de-trabajo)
 7. [Pull requests](#7-pull-requests)
+8. [Etapa de desarrollo](#8-etapa-de-desarrollo)
 
 ---
 
@@ -316,3 +317,76 @@ cuando el usuario selecciona una fecha no habil, el portal se lo advierte indica
 **Prompt 2:**
 
 **Prompt 3:**
+
+---
+
+### 8. Etapa de desarrollo
+
+Prompts clave de la etapa 2 (desarrollo), agrupados por fase. Cada HU se implementa con la skill `implementar-hu` (flujo SDD: spec → plan de tests con el agente `analista-qa` → **puerta 1**, la aprobación de Marco → código + tests → revisión con el agente `revisor-adversarial` → PR). Las reglas del harness viven en los `CLAUDE.md` del repo (raíz, `frontend/`, `bff/` y `services/`).
+
+#### 8.1 Especificación (puerta 1 de cada HU)
+
+En la puerta 1 el asistente presenta la spec (`docs/specs/HU-NN-*.md`) y una lista de dudas de negocio que no puede resolver solo. Las respuestas de Marco corrigen o completan la propuesta antes de escribir código.
+
+**Prompt 1:** HU-11 (catálogos de bancos y feriados): habilitación LBTR de los bancos y alcance del calendario.
+
+```text
+sobre las confirmaciones:
+
+1.- Flag de banco deshabilitado
+La tabla de bancos, deberia tener una flag que diga vigente para tef de bajo valor, pero aparte otro que diga si puede operar con lbtr (altos montos).
+Si esta definición desarma mucho la estructura, puedes dejar solo el flag vigente, con eso basta tambien.
+
+2.- Límite del calendario
+Dejemos los feriados hasta 2027, no tiene sentido mas.
+```
+
+**Resultado:** el asistente separó `vigente` (el banco existe) de la habilitación por servicio (`LBTR` habilitado/deshabilitado) en ms-bancos, y acotó la semilla de feriados a 2026–2027 (fuera de rango → `CALENDARIO_NO_DISPONIBLE`).
+**Criterio humano:** Marco definió que un banco puede estar vigente pero sin operar en LBTR, y que el 31 de diciembre se trata como feriado bancario (respuesta a una pregunta anterior). En la revisión del PR #17 detectó que faltaba el 17 de septiembre en la migración de feriados (*"Falta agregar el dia17-sept"*) y condicionó el merge a esa corrección.
+
+**Prompt 2:** HU-12a (simulador del core de cuentas): reglas de cargo, bloqueo, saldo y reversa.
+
+```text
+revisé el archivo HU-12a-core-cuentas.md
+Tengo una sola observación, los rut no se manejan con puntos ni guiones.
+
+Sobre los puntos que debo decidir:
+1.- Cuenta que no responde
+Si el servicio no responde, NO aplica el cargo.
+
+2.- Cuenta bloqueada en el catálogo
+El escenario que se podria dar es el siguiente:
+Cuado se realió el registro, la cuenta estaba activa, pero cuando el usuario fue a liberar la operación, esa cuenta estaba bloqueada, el servicio que "valida" esa condición es el servicio core que realiza el cargo, eso se controla en el core de cuentas corrientes.
+
+3.- Quién ve el catálogo de cuentas con saldos
+no me queda claro el caso que planteas, sé mas detallado.
+El saldo de la cuenta solo se visualiza en la acción de liberar, en el registro y firma no se considera el saldo.
+
+4.- Reversa sobre una cuenta que se bloqueó después del cargo
+es muy raro ese caso, diria que casi imposible, si la cuenta permitió el cargo, debe permitir una reversa.
+Descarta esa condición.
+```
+
+**Resultado:** la spec quedó con: timeout del core = cargo no aplicado; el catálogo de cuentas no muestra ni filtra por estado (el bloqueo se valida al cargar); el catálogo del BFF no expone saldo; la reversa siempre se permite.
+**Criterio humano:** Marco descartó la regla propuesta de bloquear reversas, movió la validación del bloqueo al momento del cargo (como ocurre en el core real) y limitó la visibilidad del saldo a la liberación. Sobre el formato del RUT, tras ver que la propuesta usaba guion, decidió mantenerlo: *"sobre el rut, dejalo como esta, que acepte guion"* (sin puntos, con guion).
+
+**Prompt 3:** HU-03 (registro de transferencias): corte horario, misma cuenta y duplicados.
+
+```text
+Decisiones solicitadas:
+
+1.- Registrar con fecha de hoy después de las 16:00
+Si va a registrar hoy despues de las 16:00, la fecha de la tef debe ser el proximo día habil.
+Si la fecha de la tef es del mismo día, no se debe permitir el registro, es un error de negocio
+
+2.- Transferir a la misma cuenta de origen
+No se permite registrar una tef en donde la cuenta de cargo y de abono sea la misma, no tiene sentido.
+Lo que si esta permitido, es que si un cliente tiene 2 cuentas corrientes en el mismo banco, se haga una tef entre sus cuentas.
+
+3.- Operaciones duplicadas
+si, el registro es el primer paso, se debe permitir el "duplicado".
+En el proceso de firma y liberación el mismo usuario debería controlar la situación.
+```
+
+**Resultado:** la spec agregó el error de negocio `CORTE_HORARIO` (fecha de hoy desde las 16:00, hora de Chile) y el campo `fechaMinimaCurse` en el catálogo de feriados para el datepicker; el error `CUENTA_ABONO_IGUAL_CARGO` (mismo banco y misma cuenta); y descartó el control de duplicados.
+**Criterio humano:** el readme no resolvía estos tres casos. Marco fijó el comportamiento: el corte de las 16:00 rechaza el registro (no lo corre al día siguiente en silencio), permite transferir entre dos cuentas distintas del mismo cliente y deja el control de duplicados al usuario en la firma y la liberación.

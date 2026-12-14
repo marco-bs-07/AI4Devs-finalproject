@@ -2,6 +2,7 @@ import pino from 'pino';
 import { crearApp } from './app';
 import { crearVerificadorHttp } from './clients/saludClient';
 import { crearCatalogosClient } from './clients/catalogosClient';
+import { crearOperacionesClient } from './clients/operacionesClient';
 import { crearUsuariosClient } from './clients/usuariosClient';
 import { correlationIdActual } from './middlewares/correlationId';
 import { cargarConfig, urlsServicios } from './config';
@@ -31,6 +32,12 @@ const app = crearApp({
     },
     firmador,
     config.TIMEOUT_SERVICIOS_MS,
+    correlationIdActual,
+  ),
+  operaciones: crearOperacionesClient(
+    config.MS_OPERACIONES_URL,
+    firmador,
+    config.TIMEOUT_OPERACIONES_MS,
     correlationIdActual,
   ),
   gestorSesion: crearGestorSesion(config.JWT_SESION_SECRET, reloj, config.COOKIE_SECURE),

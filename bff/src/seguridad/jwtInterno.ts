@@ -10,6 +10,8 @@ export interface ContextoInterno {
   usuarioId: string;
   rut: string;
   empresaId?: string;
+  /** RUT de la empresa activa (HU-03): ms-operaciones lo usa para RN-02 y para rut_empresa. */
+  empresaRut?: string;
   tipo?: string;
   funcionalidades?: string[];
 }
@@ -36,6 +38,7 @@ export function crearFirmadorJwtInterno(secreto: string, reloj: Reloj): Firmador
         rut: c.rut,
         funcionalidades: c.funcionalidades ?? [],
         ...(c.empresaId ? { empresaId: c.empresaId } : {}),
+        ...(c.empresaRut ? { empresaRut: c.empresaRut } : {}),
         ...(c.tipo ? { tipo: c.tipo } : {}),
       }),
   };

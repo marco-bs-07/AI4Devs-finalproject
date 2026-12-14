@@ -8,6 +8,9 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/tav}
     username: ${DB_USER:operaciones}
     password: ${DB_PASSWORD:}
+    # Sin conexión en 2 s → CannotCreateTransactionException → 503 SERVICIO_NO_DISPONIBLE
+    hikari:
+      connection-timeout: 2000
   jpa:
     open-in-view: false
     hibernate:
@@ -39,12 +42,34 @@ springdoc:
     path: /swagger-ui.html
 
 tav:
+  registro:
+    # Plazo entre el inicio del registro y el guardado. Pasado el plazo no se guarda: 503 sin operación creada.
+    # Peor caso hasta el commit: 3 s (plazo) + 2 s (conexión) + 3 x 1 s (SET LOCAL y dos INSERT) = 8 s, menos que
+    # los 10 s del BFF (TIMEOUT_OPERACIONES_MS). Un timeout de sentencia hace rollback y responde 503.
+    presupuesto: 3s
+    # statement_timeout por sentencia, solo en la transacción del registro (SET LOCAL)
+    timeout-sentencia: 1s
+  # Servicios que consulta el registro (HU-03). Timeouts: connect 1 s, read 2 s (readme §2.1).
+  servicios:
+    timeout-conexion: 1s
+    timeout-lectura: 2s
+    feriados:
+      url: ${MS_FERIADOS_URL:http://ms-feriados:8083}
+    bancos:
+      url: ${MS_BANCOS_URL:http://ms-bancos:8084}
+    core:
+      url: ${SIM_CORE_CUENTAS_URL:http://sim-core-cuentas:8086}
   seguridad:
     jwt-interno:
       # Secreto compartido con el BFF (ADR-0003). Sin él, el servicio no arranca.
       secreto: ${JWT_INTERNO_SECRET:}
 
 logging:
+  level:
+    # PostgreSQL incluye la fila (cuentas completas) en el detalle de las violaciones de restricciones.
+    # Cada adaptador de persistencia registra su propio mensaje con el SQLState y la restricción, sin la fila
+    # (OperacionRepositoryAdapter; las HU-04/05 deben seguir el mismo patrón).
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
   pattern:
     # correlation-id propagado por el BFF (FiltroCorrelationId de tav-comun)
     correlation: "[%X{correlationId:-}] "

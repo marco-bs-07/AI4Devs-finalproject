@@ -1,6 +1,6 @@
 import { Router, type Request } from 'express';
 import type { CatalogosClient } from '../clients/catalogosClient';
-import { esFechaIso, hoyEnChile, sumarDias } from '../domain/fecha';
+import { esFechaIso, fechaMinimaCurse, hoyEnChile, sumarDias } from '../domain/fecha';
 import { problema, ProblemaHttp, type ErrorCampo } from '../domain/problema';
 import type { Reloj } from '../domain/reloj';
 import type { DatosSesion } from '../domain/sesion';
@@ -17,6 +17,7 @@ export const contextoDe = (s: DatosSesion): ContextoInterno => ({
   usuarioId: s.usuario.id,
   rut: s.usuario.rut,
   empresaId: s.empresaActiva.id,
+  empresaRut: s.empresaActiva.rut,
   tipo: s.empresaActiva.tipo,
   funcionalidades: s.empresaActiva.funcionalidades,
 });
@@ -70,6 +71,8 @@ export function rutasCatalogos(catalogos: CatalogosClient, reloj: Reloj): Router
     );
     res.set('Cache-Control', desde.valor === undefined ? SIN_CACHE : CACHE_CONTROL).json({
       hoy,
+      // Ayuda de UI (decisión 1 de HU-03); la regla la impone ms-operaciones con CORTE_HORARIO
+      fechaMinimaCurse: fechaMinimaCurse(reloj),
       ...rango,
       feriados: feriados.map(({ fecha, descripcion }) => ({ fecha, descripcion })),
     });

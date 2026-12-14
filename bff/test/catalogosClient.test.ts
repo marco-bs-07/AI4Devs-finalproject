@@ -24,6 +24,7 @@ const CTX = {
   usuarioId: 'a-1',
   rut: '12345678-5',
   empresaId: 'e-1',
+  empresaRut: '76123456-0',
   tipo: 'DELEGADO',
   funcionalidades: ['REGISTRAR'],
 };
@@ -56,6 +57,7 @@ describe('catalogosClient (T15, T18)', () => {
     expect(claims?.sub).toBe('a-1');
     expect(claims?.sub).not.toBe('bff');
     expect(claims?.empresaId).toBe('e-1');
+    expect(claims?.empresaRut).toBe('76123456-0');
     expect(cid).toBe('cid-12345678');
   });
 

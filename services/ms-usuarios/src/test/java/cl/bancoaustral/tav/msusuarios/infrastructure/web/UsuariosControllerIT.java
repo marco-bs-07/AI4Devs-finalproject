@@ -69,7 +69,7 @@ class UsuariosControllerIT {
     }
 
     String tokenDe(UUID usuario, String rut) {
-        return jwt.firmar(new ContextoUsuario(usuario, rut, null, null, Set.of()));
+        return jwt.firmar(new ContextoUsuario(usuario, rut, null, null, null, Set.of()));
     }
 
     /** Los tests comparten la BD del contenedor: cada uno deshace lo que cambió de la semilla. */

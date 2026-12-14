@@ -30,7 +30,7 @@ class JwtInternoTest {
     final JwtInterno jwt = new JwtInterno(SECRETO, RELOJ);
 
     static ContextoUsuario contextoAna() {
-        return new ContextoUsuario(ANA, "12345678-5", null, null, Set.of());
+        return new ContextoUsuario(ANA, "12345678-5", null, null, null, Set.of());
     }
 
     /** Firma un token arbitrario con HS256 (para construir casos inválidos). */
@@ -46,12 +46,34 @@ class JwtInternoTest {
 
     @Test
     void tokenDeUsuarioValidoEntregaElContexto() {
-        var ctx = new ContextoUsuario(ANA, "12345678-5", UUID.randomUUID(), "DELEGADO", Set.of("REGISTRAR"));
+        var ctx = new ContextoUsuario(ANA, "12345678-5", UUID.randomUUID(), "76123456-0", "DELEGADO",
+                Set.of("REGISTRAR"));
 
         var verificado = jwt.verificar(jwt.firmar(ctx));
 
         assertThat(verificado.esDeServicio()).isFalse();
         assertThat(verificado.contexto()).contains(ctx);
+    }
+
+    @Test
+    void elRutDeLaEmpresaActivaViajaEnElToken() {
+        var ctx = new ContextoUsuario(ANA, "12345678-5", UUID.randomUUID(), "76123456-0", "DELEGADO",
+                Set.of("REGISTRAR"));
+
+        var contexto = jwt.verificar(jwt.firmar(ctx)).contexto().orElseThrow();
+
+        assertThat(contexto.empresaRut()).isEqualTo("76123456-0");
+        assertThat(contexto.tieneEmpresaActiva()).isTrue();
+    }
+
+    @Test
+    void sinEmpresaRutNoHayEmpresaActiva() {
+        var sinRut = new ContextoUsuario(ANA, "12345678-5", UUID.randomUUID(), null, "DELEGADO", Set.of());
+        var sinId = new ContextoUsuario(ANA, "12345678-5", null, "76123456-0", "DELEGADO", Set.of());
+
+        assertThat(jwt.verificar(jwt.firmar(sinRut)).contexto().orElseThrow().tieneEmpresaActiva()).isFalse();
+        assertThat(sinId.tieneEmpresaActiva()).isFalse();
+        assertThat(contextoAna().tieneEmpresaActiva()).isFalse();
     }
 
     @Test

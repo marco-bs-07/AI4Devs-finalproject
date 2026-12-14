@@ -19,8 +19,7 @@ export const routes: Routes = [
       {
         path: 'registro',
         canActivate: [funcionalidadGuard('REGISTRAR')],
-        loadComponent: enConstruccion,
-        data: { titulo: 'Registrar transferencia' },
+        loadComponent: () => import('./features/registro/registro').then((m) => m.Registro),
       },
       {
         path: 'firma',

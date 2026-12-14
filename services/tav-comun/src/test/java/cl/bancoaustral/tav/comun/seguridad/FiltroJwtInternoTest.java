@@ -52,7 +52,7 @@ class FiltroJwtInternoTest {
     }
 
     String tokenUsuario() {
-        return jwt.firmar(new ContextoUsuario(JwtInternoTest.ANA, "12345678-5", UUID.randomUUID(), "DELEGADO",
+        return jwt.firmar(new ContextoUsuario(JwtInternoTest.ANA, "12345678-5", UUID.randomUUID(), "76123456-0", "DELEGADO",
                 Set.of("REGISTRAR")));
     }
 
