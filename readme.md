@@ -41,7 +41,7 @@ El proyecto se ejecuta **solo en local** mediante Docker Compose. Una vez levant
 >
 > Las secciones 2 a 6 describen el **diseño objetivo** del producto completo. Lo que todavía no existe se marca con la HU que lo construye (por ejemplo, "HU-04"), y el backlog de la §5 tiene una columna de estado.
 
-> Se adjuntará un video demostrativo del flujo completo en la etapa de desarrollo.
+> El video demostrativo del flujo completo se adjuntará en la entrega final.
 
 ### 0.5. URL o archivo comprimido del repositorio
 
@@ -212,7 +212,7 @@ Junto al estado de la operación se guarda el **estado del cargo** (`SIN_CARGO`,
 
 ### **1.3. Diseño y experiencia de usuario:**
 
-> Las capturas y el videotutorial se incorporarán en la etapa de desarrollo. En esta etapa se define el flujo de navegación y los wireframes de baja fidelidad.
+> Las capturas y el videotutorial se incorporarán en la entrega final. En esta etapa se define el flujo de navegación y los wireframes de baja fidelidad.
 
 #### Flujo de navegación
 
@@ -447,11 +447,11 @@ flowchart TB
     end
 
     subgraph BFFL["Backend for Frontend"]
-        BFF["bff<br/>Node 22 + Express + TypeScript<br/>sesión JWT, autorización, TOTP, orquestación"]
+        BFF["bff<br/>Node 22 + Express + TypeScript<br/>sesión JWT, autorización, TOTP (HU-04), orquestación"]
     end
 
     subgraph Core["Microservicios de negocio (Spring Boot 3.5 / Java 25)"]
-        USR["ms-usuarios<br/>identidad, empresas, perfiles, TOTP"]
+        USR["ms-usuarios<br/>identidad, empresas, perfiles, TOTP (HU-04)"]
         OPE["ms-operaciones<br/>registro, firma, liberación, anulación,<br/>jobs de caducidad y cargo programado"]
     end
 
@@ -642,6 +642,7 @@ AI4Devs-finalproject/
 │       ├── shared/                # componentes, pipes (rut, monto), validadores
 │       └── features/
 │           ├── auth/              # login (selección de empresa: HU-02 completa)
+│           ├── inicio/            # página tras el login, menú perfilado
 │           ├── registro/
 │           ├── firma/             # HU-04
 │           ├── liberacion/        # HU-05
@@ -768,7 +769,7 @@ Estrategia en pirámide, con el foco en las reglas de negocio.
 | Unitarios de dominio | JUnit 5, AssertJ, Mockito | Reglas puras sin Spring. Reloj inyectable (`Clock`) para horarios. |
 | Integración | Spring Boot Test, Testcontainers (PostgreSQL), WireMock | Controladores, persistencia, migraciones y clientes REST con dependencias simuladas. |
 | Contrato | WireMock en los tests de integración (sin Spring Cloud Contract ni Pact: recorte de ADR-0001) | Stubs que reproducen el contrato de la §2.2 para `ms-feriados`, `ms-bancos` y `sim-core-cuentas` (y `sim-firmas-poderes` desde HU-04). |
-| BFF | Jest, Supertest | Middlewares de sesión, autorización y TOTP; mapeo de errores. |
+| BFF | Jest, Supertest | Middlewares de sesión y autorización (TOTP: HU-04); mapeo de errores. |
 | Frontend | Jest/Vitest, Angular Testing Library | Validadores (RUT, fecha hábil), formularios y bandejas. |
 | E2E | Playwright | Flujo completo con usuarios semilla. |
 
