@@ -134,6 +134,9 @@ describe('POST /api/v1/operaciones (spec HU-03, T8)', () => {
     ['glosa', 'G'.repeat(101), 'LONGITUD_INVALIDA'],
     ['glosa', 42, 'VALOR_INVALIDO'],
     ['monto', undefined, 'OBLIGATORIO'],
+    ['nombreBeneficiario', 'Servicios\u0000Andes', 'VALOR_INVALIDO'],
+    ['nombreBeneficiario', 'Servicios\nAndes', 'VALOR_INVALIDO'],
+    ['glosa', 'Pago\tproveedor', 'VALOR_INVALIDO'],
   ])('%s = %p → SOLICITUD_INVALIDA con {%s, %s}', async (campo, valor, codigo) => {
     const { registrar, operaciones } = await conSesion();
 
@@ -169,6 +172,23 @@ describe('POST /api/v1/operaciones (spec HU-03, T8)', () => {
       { cuentaCargo: '1', cuentaAbono: '9'.repeat(20) },
     ]) {
       expect((await registrar({ ...VALIDO, ...cambio })).status).toBe(201);
+    }
+  });
+
+  it('120000000.0 y 1e3 son enteros tras JSON.parse: se reenvían normalizados (120000000 y 1000)', async () => {
+    const { app, cookie, operaciones } = await conSesion();
+    for (const [texto, esperado] of [
+      ['120000000.0', 120000000],
+      ['1e3', 1000],
+    ] as const) {
+      const json = JSON.stringify({ ...VALIDO, monto: 0 }).replace('"monto":0', `"monto":${texto}`);
+      const res = await request(app)
+        .post('/api/v1/operaciones')
+        .set('Cookie', cookie)
+        .set('Content-Type', 'application/json')
+        .send(json);
+      expect(res.status).toBe(201);
+      expect(operaciones.llamadas.registrar.at(-1)!.cuerpo.monto).toBe(esperado);
     }
   });
 

@@ -21,6 +21,9 @@ const CODIGOS_DE_NEGOCIO = new Set([
 ]);
 
 const largo = (v: string) => [...v].length;
+/** Caracteres de control (NUL, saltos de línea, tabuladores…): la misma regla que ms-operaciones. */
+const CONTROL = /\p{Cc}/u;
+const sinControl = (v: string | undefined) => v === undefined || !CONTROL.test(v);
 
 /** Texto obligatorio: ausente, null o en blanco → OBLIGATORIO; otro tipo → VALOR_INVALIDO. */
 const texto = () =>
@@ -43,9 +46,12 @@ export const RegistroSchema = z.object({
   }),
   nombreBeneficiario: texto()
     .transform((v) => v.trim())
+    .refine(sinControl, { error: 'VALOR_INVALIDO', abort: true })
     .refine((v) => largo(v) >= 2 && largo(v) <= 120, { error: 'LONGITUD_INVALIDA' }),
   bancoAbonoCodigo: texto().refine((v) => BANCO.test(v), { error: 'VALOR_INVALIDO' }),
   cuentaAbono: texto().refine((v) => CUENTA.test(v), { error: 'VALOR_INVALIDO' }),
+  // JSON.parse ya convirtió el texto: 120000000.0 y 1e3 llegan como enteros y se reenvían normalizados
+  // (120000000, 1000). ms-operaciones, que recibe el JSON del BFF, rechaza esas formas si se le llama directo.
   monto: z
     .number({
       error: (iss) =>
@@ -59,6 +65,7 @@ export const RegistroSchema = z.object({
     .string({ error: 'VALOR_INVALIDO' })
     .nullish()
     .transform((v) => (v == null || v.trim() === '' ? undefined : v.trim()))
+    .refine(sinControl, { error: 'VALOR_INVALIDO', abort: true })
     .refine((v) => v === undefined || largo(v) <= 100, { error: 'LONGITUD_INVALIDA' }),
 });
 
