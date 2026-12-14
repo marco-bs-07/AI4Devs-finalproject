@@ -20,6 +20,8 @@ const esquema = z
     SIM_FIRMAS_PODERES_URL: z.url().default('http://sim-firmas-poderes:8085'),
     SIM_CORE_CUENTAS_URL: z.url().default('http://sim-core-cuentas:8086'),
     TIMEOUT_SERVICIOS_MS: z.coerce.number().int().positive().default(3000),
+    // ms-operaciones consulta en secuencia a feriados, bancos y core (hasta 3 × 3 s): espera más (spec HU-03)
+    TIMEOUT_OPERACIONES_MS: z.coerce.number().int().positive().default(10000),
     JWT_SESION_SECRET: secreto('JWT_SESION_SECRET'),
     JWT_INTERNO_SECRET: secreto('JWT_INTERNO_SECRET'),
     COOKIE_SECURE: z

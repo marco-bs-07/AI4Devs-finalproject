@@ -92,6 +92,7 @@ describe('GET /api/v1/catalogos/feriados', () => {
     expect(res.headers['cache-control']).toBe('private, no-cache');
     expect(res.body).toEqual({
       hoy: '2026-12-14',
+      fechaMinimaCurse: '2026-12-14',
       desde: '2026-12-14',
       hasta: '2026-12-29',
       feriados: [
@@ -112,6 +113,24 @@ describe('GET /api/v1/catalogos/feriados', () => {
 
     expect(res.body.hoy).toBe('2026-12-14');
     expect(res.body.hasta).toBe('2026-12-29');
+  });
+
+  describe('fechaMinimaCurse: corte de las 16:00 de Chile (decisión 1 de HU-03, T8b)', () => {
+    it.each([
+      ['15:59:59 (verano, UTC-3) → hoy', '2026-12-14T18:59:59Z', '2026-12-14'],
+      ['16:00:00 → mañana', '2026-12-14T19:00:00Z', '2026-12-15'],
+      ['23:30 (ya es mañana en UTC) → mañana chileno', '2026-12-15T02:30:00Z', '2026-12-15'],
+      ['31-12 a las 16:00 → cruza el año', '2026-12-31T19:00:00Z', '2027-01-01'],
+      ['invierno (UTC-4): 15:59 → hoy', '2026-07-15T19:59:00Z', '2026-07-15'],
+      ['invierno (UTC-4): 16:00 → mañana', '2026-07-15T20:00:00Z', '2026-07-16'],
+    ])('%s', async (_caso, instante, esperada) => {
+      const { app, cookie } = await conSesion({ inicio: new Date(instante) });
+
+      const res = await request(app).get('/api/v1/catalogos/feriados').set('Cookie', cookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body.fechaMinimaCurse).toBe(esperada);
+    });
   });
 
   it('el rango que cruza el año suma días calendario', async () => {

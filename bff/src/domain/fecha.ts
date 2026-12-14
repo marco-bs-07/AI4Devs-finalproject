@@ -33,3 +33,27 @@ export function sumarDias(fechaIso: string, dias: number): string {
   const [anio, mes, dia] = fechaIso.split('-').map(Number) as [number, number, number];
   return new Date(Date.UTC(anio, mes - 1, dia + dias)).toISOString().slice(0, 10);
 }
+
+/** Hora del corte (RN-05): desde las 16:00:00 de Chile la fecha de curse ya no puede ser hoy. */
+export const HORA_CORTE = 16;
+
+/** Hora (0-23) en Chile. */
+export function horaEnChile(reloj: Reloj): number {
+  const hora = new Intl.DateTimeFormat('en-US', {
+    timeZone: ZONA_CHILE,
+    hour: '2-digit',
+    hourCycle: 'h23',
+  })
+    .formatToParts(reloj())
+    .find((p) => p.type === 'hour')!.value;
+  return Number(hora);
+}
+
+/**
+ * Primera fecha de curse que se puede elegir al registrar (decisión 1 de HU-03): hoy antes de las 16:00 y
+ * mañana desde las 16:00 (hora de Chile). El frontend salta después al próximo día hábil.
+ */
+export function fechaMinimaCurse(reloj: Reloj): string {
+  const hoy = hoyEnChile(reloj);
+  return horaEnChile(reloj) >= HORA_CORTE ? sumarDias(hoy, 1) : hoy;
+}

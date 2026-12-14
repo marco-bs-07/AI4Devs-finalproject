@@ -1,5 +1,7 @@
 import { crearApp } from '../src/app';
 import type { CatalogosClient, CuentaDeServicio } from '../src/clients/catalogosClient';
+import type { Operacion, OperacionesClient } from '../src/clients/operacionesClient';
+import type { RegistroOperacion } from '../src/domain/registro';
 import type { VerificarServicio } from '../src/clients/saludClient';
 import type {
   EmpresaDeUsuario,
@@ -69,6 +71,7 @@ export function crearAppDePrueba(
   opciones: {
     usuarios?: UsuariosClient;
     catalogos?: CatalogosClient;
+    operaciones?: OperacionesClient;
     verificar?: VerificarServicio;
     reloj?: Reloj;
     cookieSecure?: boolean;
@@ -80,6 +83,7 @@ export function crearAppDePrueba(
     verificarServicio: opciones.verificar ?? (async () => 'UP'),
     usuarios: opciones.usuarios ?? usuariosFalso().client,
     catalogos: opciones.catalogos ?? catalogosFalso().client,
+    operaciones: opciones.operaciones ?? operacionesFalso().client,
     gestorSesion: crearGestorSesion(SECRETO_SESION, reloj, opciones.cookieSecure ?? false),
     reloj,
   });
@@ -140,6 +144,32 @@ export function catalogosFalso(opciones: { fallo?: Error } = {}) {
       llamadas.cuentas.push({ contexto, rutTitular });
       if (opciones.fallo) throw opciones.fallo;
       return CUENTAS_POR_TITULAR[rutTitular] ?? [];
+    },
+  };
+  return { client, llamadas };
+}
+
+/** ms-operaciones falso: registra las llamadas y responde una operación registrada (o el fallo indicado). */
+export function operacionesFalso(opciones: { fallo?: Error } = {}) {
+  const llamadas: { registrar: { contexto: ContextoInterno; cuerpo: RegistroOperacion }[] } = {
+    registrar: [],
+  };
+  let numero = 1000;
+  const client: OperacionesClient = {
+    async registrar(contexto, cuerpo) {
+      llamadas.registrar.push({ contexto, cuerpo });
+      if (opciones.fallo) throw opciones.fallo;
+      const operacion: Operacion = {
+        id: `op-${numero}`,
+        numero: numero++,
+        ...cuerpo,
+        glosa: cuerpo.glosa ?? null,
+        bancoAbonoNombre: 'Banco Cordillera',
+        estado: 'REGISTRADA',
+        estadoCargo: 'SIN_CARGO',
+        creadoEn: '2026-12-14T12:00:00-03:00',
+      };
+      return operacion;
     },
   };
   return { client, llamadas };
