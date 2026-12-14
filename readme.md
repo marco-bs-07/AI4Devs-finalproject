@@ -30,7 +30,16 @@ Simulación del flujo de **Transferencias de Fondos de Alto Valor liquidadas ví
 El proyecto se ejecuta **solo en local** mediante Docker Compose. Una vez levantado (ver [1.4](#14-instrucciones-de-instalación)) queda disponible en:
 
 - Portal: `http://localhost:4200`
-- Token virtual (demo): `http://localhost:4200/token-virtual`
+- Token virtual (demo): `http://localhost:4200/token-virtual` (llega con HU-10, en la entrega final)
+
+> **Estado de la entrega 2 (2026-12-14).** Construido y probado:
+> - TEC-01: los 9 contenedores conectados.
+> - HU-01: login, sesión y menú perfilado. HU-02 en su versión mínima: sin selector, la empresa activa es la primera por razón social.
+> - HU-11: catálogos de feriados y bancos.
+> - HU-12a: simulador del core de cuentas.
+> - **HU-03: registro de una transferencia**, la funcionalidad de extremo a extremo de esta entrega.
+>
+> Las secciones 2 a 6 describen el **diseño objetivo** del producto completo. Lo que todavía no existe se marca con la HU que lo construye (por ejemplo, "HU-04"), y el backlog de la §5 tiene una columna de estado.
 
 > Se adjuntará un video demostrativo del flujo completo en la etapa de desarrollo.
 
@@ -81,7 +90,7 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 
 **F1. Inicio de sesión y selección de empresa**
 - Login con RUT y contraseña.
-- Si el usuario pertenece a varias empresas, elige con cuál trabajar. Puede cambiar de empresa sin cerrar sesión.
+- Si el usuario pertenece a varias empresas, elige con cuál trabajar. Puede cambiar de empresa sin cerrar sesión. *(Entrega 2: versión mínima de HU-02, sin selector. La empresa activa es la primera por razón social.)*
 - El menú se construye según las funcionalidades del usuario **en la empresa activa**.
 
 **F2. Registro de transferencia** (funcionalidad `REGISTRAR`)
@@ -118,7 +127,7 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
   - **Cargo OK:** la operación queda **LIBERADA**.
   - **Saldo insuficiente** o **cuenta bloqueada:** la operación queda **RECHAZADA**, con el motivo.
   - **Timeout del core:** se instruye la **reversa** del cargo y la operación queda **RECHAZADA**. **No se reintenta.**
-- **Fecha de curse futura:** se puede liberar a cualquier hora. La operación queda **LIBERADA con cargo programado**. El día de curse, un proceso automático (08:00) ejecuta el cargo. Si falla, la operación pasa a **RECHAZADA** con las mismas reglas.
+- **Fecha de curse futura:** se puede liberar a cualquier hora. La operación queda **LIBERADA con cargo programado**. El día de curse, un proceso automático (08:00) ejecuta el cargo. Si falla, la operación pasa a **RECHAZADA** con las mismas reglas. *(HU-09: se construye solo si sobra tiempo, según el recorte de ADR-0001.)*
 
 **F5. Consulta y detalle** (funcionalidad `CONSULTAR`)
 - Listado de operaciones de la empresa con filtros por estado y rango de fechas.
@@ -131,7 +140,7 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 - Todos los días a las **23:30** un proceso caduca las operaciones con fecha de curse = hoy que no se liberaron (REGISTRADA, FIRMA PARCIAL o FIRMADA). Pasan a **CADUCADA**.
 
 **F8. Token virtual (demo)**
-- Pantalla `/token-virtual` y script CLI que muestran el código TOTP vigente de cada usuario sembrado. Simula la app de token del banco.
+- Pantalla `/token-virtual` que muestra el código TOTP vigente de cada usuario sembrado y simula la app de token del banco (HU-10). La CLI quedó fuera por el recorte de ADR-0001.
 
 **F9. Simuladores y catálogos**
 - **sim-firmas-poderes:** grupos de apoderados por cuenta y evaluación de firmas.
@@ -221,6 +230,8 @@ flowchart LR
     G --> G1[Modal de confirmación] --> G2[Resultado por operación]
     H --> H1[Detalle + historial] --> H2[Anular]
 ```
+
+> Entrega 2: la selección de empresa todavía no existe (HU-02 mínima). El login lleva directo al inicio con la primera empresa por razón social, y las opciones aún no construidas abren la página "en construcción".
 
 #### Wireframes
 
@@ -354,7 +365,7 @@ Al arrancar:
 | sim-core-cuentas | 8086 | no |
 | postgres | 5432 | no (sí con `docker-compose.dev.yml`) |
 
-Para desarrollo se usa `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`, que publica todos los puertos y Swagger UI (`/swagger-ui.html`) de cada microservicio.
+Para desarrollo se usa `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`, que publica todos los puertos. El Swagger UI (`/swagger-ui.html`) y `/v3/api-docs` de cada microservicio exigen el JWT interno (filtro de `tav-comun`), así que no se abren directamente desde el navegador; sin token responden 401 `TOKEN_INTERNO_INVALIDO`.
 
 #### Datos semilla
 
@@ -368,6 +379,8 @@ Contraseña de todos los usuarios de demo: `Austral2026!`.
 | 16.482.937-5 | Diego Apoderado | Los Robles | Apoderado | FIRMAR, CONSULTAR | Grupo conjunto "Directorio" |
 | 18.765.432-7 | Elena Apoderada | Los Robles / Comercial Pacífico | Apoderado / Delegado | FIRMAR / REGISTRAR, CONSULTAR | Grupo individual "Jefatura", límite $5.000.000 (monto excedido). Usuario multiempresa |
 | 9.876.543-3 | Felipe Sinpoder | Los Robles | Apoderado | FIRMAR, CONSULTAR | Sin grupo en las cuentas (sin poderes) |
+
+> La columna **Escenario** menciona los grupos de poder. Esos grupos se cargan con HU-12b (entrega final); hoy sim-firmas-poderes es solo el scaffold y no tiene tablas ni semillas. En la entrega 2, Elena entra siempre con Comercial Pacífico (como delegada, con REGISTRAR), porque aún no hay cambio de empresa.
 
 | Empresa | RUT | Cuentas (core) |
 |---|---|---|
@@ -390,7 +403,7 @@ Catálogos:
 
 #### Token virtual
 
-- Web: abrir `http://localhost:4200/token-virtual` y elegir el usuario.
+- Web: abrir `http://localhost:4200/token-virtual` y elegir el usuario (HU-10, entrega final; todavía no está construida).
 - La CLI queda fuera de alcance (recorte, ADR-0001).
 
 #### Tests
@@ -486,10 +499,10 @@ flowchart TB
 **Beneficios.** Despliegue y evolución independientes por servicio, aislamiento de fallos (un timeout del core no tumba el portal), dominio desacoplado del framework y seguridad por capas: solo el frontend se expone al host.
 
 **Sacrificios y déficits.**
-- **Complejidad operacional** muy superior a un monolito: 8 contenedores, más configuración, más *boilerplate* y más consumo de memoria (~6 GB en local).
+- **Complejidad operacional** muy superior a un monolito: 9 contenedores, más configuración, más *boilerplate* y más consumo de memoria (~6 GB en local).
 - **Consistencia distribuida.** El cargo en el core y el cambio de estado en `ms-operaciones` no son una única transacción. Se mitiga con el estado de cargo `EN_PROCESO` guardado antes de llamar al core, con cargos idempotentes por `idOperacion` y con un job de conciliación.
 - **Latencia de red** entre servicios en cada firma y liberación. Es aceptable con lotes de máximo 10.
-- Más esfuerzo en **tests de contrato** entre servicios.
+- Más esfuerzo en **tests de contrato** entre servicios. Se cubren con stubs de WireMock en los tests de integración: sin Pact ni Spring Cloud Contract, por el recorte de ADR-0001.
 - Para el tamaño del proyecto, un monolito modular sería más simple. Se acepta el sobrecoste para mantener la fidelidad con el entorno real.
 
 ### **2.2. Descripción de componentes principales:**
@@ -498,16 +511,23 @@ flowchart TB
 |---|---|---|---|
 | **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, selección de empresa, menú perfilado, registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
 | **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
-| **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
-| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s) y un plazo total de 3 s por registro (más un `statement_timeout` de 1 s en su transacción), ShedLock | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
+| **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` (desde HU-04) | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
+| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s) y un plazo total de 3 s por registro (más un `statement_timeout` de 1 s en su transacción), ShedLock (desde HU-07/08) | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
 | **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados (legales o bancario, el 31-12) y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
 | **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una, con dos niveles de habilitación: el banco (`vigente`) y cada servicio (`habilitado`). | `banco`, `banco_servicio` |
 | **sim-firmas-poderes** | Spring Boot 3.5, Java 25, Flyway | Simula el sistema Firmas, Sociedades y Poderes: grupos de apoderados por cuenta y evaluación *sin estado* de una firma con las firmas previas. | `grupo_poder`, `grupo_miembro` |
 | **sim-core-cuentas** | Spring Boot 3.5, Java 25, Flyway | Simula el core de cuentas corrientes: cuentas por titular, cargos idempotentes, reversas y escenarios forzados (bloqueo, timeout). | `cuenta`, `movimiento` |
 | **PostgreSQL** | PostgreSQL 17 | Persistencia, con un schema y un usuario por servicio. | — |
-| **token-virtual** | Node.js CLI + pantalla Angular | Muestra el TOTP vigente de los usuarios demo. | — |
+| **token-virtual** | Pantalla Angular (HU-10; la CLI quedó fuera por ADR-0001) | Muestra el TOTP vigente de los usuarios demo. | — |
 
 #### Endpoints internos por servicio
+
+> **Implementado en la entrega 2:**
+> - ms-usuarios: `POST /usuarios/autenticar` y `GET /usuarios/{id}/empresas`;
+> - ms-operaciones: `POST /operaciones`;
+> - ms-feriados, ms-bancos y sim-core-cuentas: completos.
+>
+> El resto es el diseño objetivo de las HU pendientes: la consulta, la firma, la liberación y la anulación en ms-operaciones (HU-04 a HU-07), el TOTP en ms-usuarios (HU-04 y HU-10) y todo sim-firmas-poderes (HU-12b).
 
 **ms-usuarios**
 
@@ -621,19 +641,19 @@ AI4Devs-finalproject/
 │       ├── core/                  # auth, interceptores, guards por funcionalidad, layout
 │       ├── shared/                # componentes, pipes (rut, monto), validadores
 │       └── features/
-│           ├── auth/              # login, selección de empresa
+│           ├── auth/              # login (selección de empresa: HU-02 completa)
 │           ├── registro/
-│           ├── firma/
-│           ├── liberacion/
-│           ├── consulta/          # listado, detalle, anulación
+│           ├── firma/             # HU-04
+│           ├── liberacion/        # HU-05
+│           ├── consulta/          # listado, detalle, anulación (HU-06/07)
 │           ├── estado/            # estado de los servicios (requiere sesión)
 │           ├── en-construccion/   # destino temporal de las opciones aún no implementadas
-│           └── token-virtual/
+│           └── token-virtual/     # HU-10
 │   └── e2e/                       # Playwright (local)
 ├── bff/                           # Node 22 + Express + TypeScript
 │   └── src/
 │       ├── routes/                # /api/v1/auth, /sesion, /operaciones, /catalogos
-│       ├── middlewares/           # sesión, autorización, TOTP, errores
+│       ├── middlewares/           # sesión y autorización, correlation-id, errores (TOTP: HU-04)
 │       ├── seguridad/             # cookie de sesión y JWT interno
 │       ├── domain/                # Rut, reloj inyectable, tipos de sesión
 │       ├── clients/               # clientes HTTP a cada microservicio
@@ -655,11 +675,11 @@ AI4Devs-finalproject/
 │               ├── web/           # controladores REST, DTOs, manejo de errores
 │               ├── persistence/   # adaptadores JPA
 │               ├── client/        # adaptadores REST a otros servicios
-│               └── scheduling/    # jobs (solo ms-operaciones)
+│               └── scheduling/    # jobs (solo ms-operaciones; HU-07/08)
 │       └── src/main/resources/db/{migration,seed}/   # Flyway
 ├── db/init/                       # 01-schemas.sh: schema y usuario por servicio
 ├── scripts/                       # generar-env.sh (variables locales de desarrollo) — ADR-0002
-├── docs/                          # adr/, specs/ (SDD por HU), OpenAPI, diagramas
+├── docs/                          # adr/ y specs/ (SDD por HU); la OpenAPI la genera springdoc
 ├── docker-compose.yml
 ├── docker-compose.dev.yml
 ├── .github/workflows/ci.yml
@@ -725,8 +745,8 @@ flowchart LR
 | **Contraseñas** | Hash bcrypt (coste 12). Ante un RUT inexistente se compara contra un hash ficticio, para que el tiempo de respuesta no revele qué RUT existen, y el error es siempre el mismo genérico (`CREDENCIALES_INVALIDAS`). El bloqueo por intentos queda fuera por el recorte de ADR-0001. |
 | **Sesión** | El BFF emite un JWT firmado (HS256, `iss`/`aud` `tav-portal`) en la cookie `TAV_SESSION` (`HttpOnly`, `SameSite=Strict`, `Path=/` y `Secure` según `COOKIE_SECURE`). Ventana deslizante de 15 min de inactividad, con un tope absoluto de 8 h desde el login. El token nunca se expone a JavaScript. La sesión no tiene estado: el logout borra la cookie, pero no la revoca, y los cambios de permisos se aplican en el siguiente login (riesgo aceptado en la spec de HU-01). |
 | **CSRF** | `SameSite=Strict` en la cookie de sesión. El token *double-submit* (`X-XSRF-TOKEN`) queda fuera por el recorte de ADR-0001. |
-| **Segundo factor** | TOTP RFC 6238 (6 dígitos, 30 s, ventana ±1), exigido solo para firmar. La semilla se guarda cifrada con AES-256-GCM. **Antirreplay:** se guarda el último paso usado y un código no se acepta dos veces. Bloqueo tras 5 códigos inválidos. |
-| **Autorización por capas** | El BFF valida la funcionalidad de la empresa activa y `ms-operaciones` la **vuelve a validar** con el contexto del JWT interno. Firmar exige además ser APODERADO en la empresa. Nunca se confía en el frontend. |
+| **Segundo factor** | TOTP RFC 6238 (6 dígitos, 30 s, ventana ±1), exigido solo para firmar. La semilla se guarda cifrada con AES-256-GCM. **Antirreplay:** se guarda el último paso usado y un código no se acepta dos veces. Sin bloqueo por intentos (recorte de ADR-0001). *Diseño objetivo: llega con HU-04 y HU-10.* |
+| **Autorización por capas** | El BFF valida la funcionalidad de la empresa activa y `ms-operaciones` la **vuelve a validar** con el contexto del JWT interno. Firmar exige además ser APODERADO en la empresa (HU-04). Nunca se confía en el frontend. |
 | **Comunicación interna** | El BFF propaga un **JWT interno** (HS256, `iss=tav-bff`, `aud=tav-servicios`, 60 s) con `usuarioId`, `rut`, `empresaId`, `empresaRut` (RUT de la empresa activa), `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido, mediante la librería común `tav-comun` (ADR-0003); la única excepción es `/actuator/health`. Para `autenticar`, que aún no tiene usuario, se usa un token de servicio (`sub=bff`), que es *fail-closed*: solo lo aceptan las rutas que el servicio declara en `tav.seguridad.jwt-interno.rutas-token-servicio`. Además se rechazan los tokens con una vigencia mayor a 60 s + 5 s. El secreto es distinto del de la sesión. |
 | **Aislamiento de red** | Solo nginx se expone al host. Los servicios y la base de datos no son accesibles desde fuera de la red Docker. |
 | **Mínimo privilegio en BD** | Un usuario de PostgreSQL por servicio, con permisos solo sobre su schema. |
@@ -734,10 +754,10 @@ flowchart LR
 | **Integridad y concurrencia** | Bloqueo optimista (`version`) sobre la operación para evitar dobles firmas o liberaciones concurrentes. Cargos idempotentes por `idOperacion`. |
 | **Auditoría** | `historial_estado` guarda cada transición con usuario, fecha y detalle. Logs estructurados con *correlation-id*: el BFF lo guarda en un `AsyncLocalStorage` y lo propaga como `X-Correlation-Id` a cada microservicio. |
 | **Datos sensibles** | Sin contraseñas, TOTP ni JWT en los logs. Números de cuenta enmascarados (`****3344`). |
-| **Cabeceras HTTP** | `helmet` (CSP, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`). CORS restringido al origen del portal. |
+| **Cabeceras HTTP** | `helmet` (CSP, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`). Sin CORS: el portal y la API comparten origen detrás de nginx, así que el BFF no emite cabeceras CORS. |
 | **Rate limiting** | Fuera de alcance por el recorte de ADR-0001. |
 | **Secretos y dependencias** | Secretos solo en `.env` (no versionado), generados con `scripts/generar-env.sh`. Escaneo de dependencias (Dependabot, OWASP) fuera de alcance por el recorte de ADR-0001. |
-| **Token virtual** | El endpoint `totp/actual` solo existe con el perfil `demo`. Está documentado como exclusivo de la simulación. |
+| **Token virtual** | *(HU-10)* El endpoint `totp/actual` solo existe con el perfil `demo`. Está documentado como exclusivo de la simulación. |
 
 ### **2.6. Tests**
 
@@ -747,7 +767,7 @@ Estrategia en pirámide, con el foco en las reglas de negocio.
 |---|---|---|
 | Unitarios de dominio | JUnit 5, AssertJ, Mockito | Reglas puras sin Spring. Reloj inyectable (`Clock`) para horarios. |
 | Integración | Spring Boot Test, Testcontainers (PostgreSQL), WireMock | Controladores, persistencia, migraciones y clientes REST con dependencias simuladas. |
-| Contrato | Spring Cloud Contract o Pact | `ms-operaciones` ↔ `sim-firmas-poderes`, `sim-core-cuentas`, `ms-feriados` y `ms-bancos`. |
+| Contrato | WireMock en los tests de integración (sin Spring Cloud Contract ni Pact: recorte de ADR-0001) | Stubs que reproducen el contrato de la §2.2 para `ms-feriados`, `ms-bancos` y `sim-core-cuentas` (y `sim-firmas-poderes` desde HU-04). |
 | BFF | Jest, Supertest | Middlewares de sesión, autorización y TOTP; mapeo de errores. |
 | Frontend | Jest/Vitest, Angular Testing Library | Validadores (RUT, fecha hábil), formularios y bandejas. |
 | E2E | Playwright | Flujo completo con usuarios semilla. |
@@ -821,8 +841,7 @@ erDiagram
     }
     FUNCIONALIDAD {
         varchar codigo PK "REGISTRAR, FIRMAR, LIBERAR, ANULAR, CONSULTAR"
-        varchar nombre "NOT NULL"
-        varchar descripcion
+        varchar descripcion "NOT NULL"
     }
     USUARIO_EMPRESA_FUNCIONALIDAD {
         uuid usuario_empresa_id PK, FK
@@ -846,6 +865,7 @@ erDiagram
         varchar rut_beneficiario "NOT NULL, módulo 11"
         varchar nombre_beneficiario "NOT NULL"
         varchar banco_abono_codigo "NOT NULL, ref. lógica bancos.banco"
+        varchar banco_abono_nombre "NOT NULL, copia al registrar"
         varchar cuenta_abono "NOT NULL"
         numeric monto "NOT NULL, CHECK monto >= 1"
         char moneda "NOT NULL DEFAULT CLP"
@@ -909,6 +929,8 @@ erDiagram
 ```
 
 **Schemas `poderes` (sim-firmas-poderes) y `core` (sim-core-cuentas)**
+
+> `core` está implementado (HU-12a). Las tablas de `poderes` (`grupo_poder`, `grupo_miembro`) llegan con HU-12b: hoy el schema solo tiene la migración base.
 
 ```mermaid
 erDiagram
@@ -1139,7 +1161,7 @@ Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de ca
 
 ## 4. Especificación de la API
 
-Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
+Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). En la entrega 2 está implementado `POST /operaciones` (HU-03); `/operaciones/firmas` y `/operaciones/liberaciones` son el diseño objetivo de HU-04 y HU-05. Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
 
 ```yaml
 openapi: 3.0.3
@@ -1574,21 +1596,22 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 
 ### Backlog completo
 
-| ID | Historia | Prioridad | Estimación (SP) |
-|---|---|---|---|
-| HU-01 | Iniciar sesión con RUT y contraseña | Alta | 3 |
-| HU-02 | Seleccionar empresa y ver menú según funcionalidades | Alta | 3 |
-| **HU-03** | **Registrar transferencia de alto valor** | Alta | 8 |
-| **HU-04** | **Firmar operaciones (individual o lote)** | Alta | 13 |
-| **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 |
-| HU-06 | Consultar operaciones y ver detalle con historial | Media | 5 |
-| HU-07 | Anular operación | Media | 3 |
-| HU-08 | Caducidad automática a las 23:30 | Media | 3 |
-| HU-09 | Cargo programado de operaciones liberadas con fecha futura | Media | 5 |
-| HU-10 | Token virtual (pantalla y CLI) | Media | 3 |
-| HU-11 | Catálogos de feriados y bancos | Alta | 3 |
-| HU-12a | Simulador del core de cuentas (entrega 2: lo necesita HU-03) | Alta | 5 |
-| HU-12b | Simulador de firmas y poderes (entrega final: lo necesita HU-04) | Alta | 3 |
+| ID | Historia | Prioridad | Estimación (SP) | Estado |
+|---|---|---|---|---|
+| TEC-01 | Scaffolds de la arquitectura conectados en docker-compose | Alta | — | ✅ Entrega 2 (PR #15) |
+| HU-01 | Iniciar sesión con RUT y contraseña | Alta | 3 | ✅ Entrega 2 (PR #16) |
+| HU-02 | Seleccionar empresa y ver menú según funcionalidades | Alta | 3 | 🟡 Mínima en la entrega 2: menú perfilado; empresa activa = la primera, sin selector |
+| **HU-03** | **Registrar transferencia de alto valor** | Alta | 8 | ✅ Entrega 2 (PR #19): **funcionalidad de extremo a extremo** |
+| **HU-04** | **Firmar operaciones (individual o lote)** | Alta | 13 | Entrega final |
+| **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 | Entrega final |
+| HU-06 | Consultar operaciones y ver detalle con historial | Media | 5 | Entrega final |
+| HU-07 | Anular operación | Media | 3 | Entrega final |
+| HU-08 | Caducidad automática a las 23:30 | Media | 3 | Entrega final |
+| HU-09 | Cargo programado de operaciones liberadas con fecha futura | Media | 5 | Opcional: solo si sobra tiempo (ADR-0001) |
+| HU-10 | Token virtual (pantalla web; CLI fuera por ADR-0001) | Media | 3 | Entrega final |
+| HU-11 | Catálogos de feriados y bancos | Alta | 3 | ✅ Entrega 2 (PR #17) |
+| HU-12a | Simulador del core de cuentas (entrega 2: lo necesita HU-03) | Alta | 5 | ✅ Entrega 2 (PR #18) |
+| HU-12b | Simulador de firmas y poderes (entrega final: lo necesita HU-04) | Alta | 3 | Entrega final |
 
 A continuación se detallan las tres historias principales.
 
@@ -1779,7 +1802,7 @@ Característica: Firma de operaciones
 |---|---|
 | Prioridad | Alta (Must) |
 | Estimación | 13 SP |
-| Dependencias | HU-04, HU-09, HU-12a (sim-core-cuentas) |
+| Dependencias | HU-04, HU-09 (opcional, ADR-0001), HU-12a (sim-core-cuentas) |
 | Reglas | RN-07, RN-14, RN-16 a RN-19 |
 
 **Como** usuario de una empresa con la funcionalidad *Liberar* (delegado o apoderado),
@@ -1896,7 +1919,7 @@ Característica: Liberación de operaciones
 **Tests**
 - **Unitarios** del caso de uso con `PoderesPort` simulado: completa, parcial, sin poderes, monto excedido, duplicada, estado inválido y lote mixto.
 - **Integración:** `@SpringBootTest` + Testcontainers PostgreSQL + WireMock para sim-firmas-poderes, verificando la persistencia de la firma y del historial.
-- **Contrato** con sim-firmas-poderes.
+- **Contrato** con sim-firmas-poderes mediante stubs de WireMock en el test de integración (sin Pact, ADR-0001).
 - **Concurrencia:** dos firmas simultáneas de Carla y Diego sobre la misma operación terminan en FIRMADA con 2 firmas.
 
 **Definition of Done:** código revisado, cobertura ≥ 85 % del paquete `application`, OpenAPI publicada, pipeline CI en verde.
@@ -2045,3 +2068,21 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
 - **Decisiones de Marco:** con timeout el cargo no se aplica; el catálogo no filtra por estado (el bloqueo lo controla el core al cargar); el saldo solo se muestra al liberar; la reversa siempre se permite; RUT sin puntos y con guion.
 - **Revisión:** 10 hallazgos en la primera pasada. El principal: una reversa `NO_APLICA` podía adelantarse a un cargo en curso. Se corrigió con un bloqueo por operación (`pg_advisory_xact_lock`) y un registro de reversas sin cargo, y se comprobó por mutación que el test falla sin el bloqueo. La segunda pasada aprobó con 4 cambios menores.
 - **Merge:** 2026-12-13, en `feature/entrega-2-marco-bello`.
+
+**Pull Request 4 · [#19](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/19) · HU-03: registro de una transferencia de alto valor**
+
+- **Qué incluye:** el primer flujo de negocio de extremo a extremo.
+  - Frontend: formulario `/registro`.
+  - BFF: `POST /api/v1/operaciones` con zod y `autorizar('REGISTRAR')`.
+  - ms-operaciones: `POST /operaciones`, hexagonal. Valida el rango y el corte de las 16:00, el día hábil (ms-feriados), el banco LBTR (ms-bancos) y la cuenta de la empresa (sim-core-cuentas), y guarda la operación y su historial en una transacción. Migraciones `V2__operacion` y `V3__historial_estado`; el número de operación parte en 1000.
+  - JWT interno: suma `empresaRut`.
+  - Catálogo de feriados: suma `fechaMinimaCurse`.
+- **Decisiones de Marco:**
+  - desde las 16:00, la fecha de curse es el próximo día hábil y hoy da `CORTE_HORARIO`;
+  - la cuenta abono no puede ser la misma cuenta cargo, aunque sí otra cuenta del mismo cliente;
+  - se permiten duplicados.
+- **Revisión:** dos pasadas del revisor, con 15 hallazgos corregidos o justificados en el PR. Los principales:
+  - el servicio no tenía un plazo total, así que el BFF podía responder 503 con la operación ya creada. Se agregó un plazo de 3 s y un `statement_timeout` de 1 s, solo en la transacción del registro;
+  - los caracteres de control provocaban un 500;
+  - los timeouts de la base respondían 500 en vez de 503.
+- **Merge:** 2026-12-14, en `feature/entrega-2-marco-bello`.
