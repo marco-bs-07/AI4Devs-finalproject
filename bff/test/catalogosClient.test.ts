@@ -66,14 +66,47 @@ describe('catalogosClient (T15, T18)', () => {
     expect(ruta).toBe('/bancos?servicio=TEF');
   });
 
-  it.each([400, 422])('reenvía el %d con su problema RFC 7807', async (status) => {
-    const url = await servidor((_r, res) =>
-      res.writeHead(status).end(JSON.stringify({ status, codigo: 'ALGO', title: 'x', type: 't' })),
-    );
+  it.each([400, 422])(
+    'reenvía el %d con su código y errores[], sin campos internos',
+    async (status) => {
+      const url = await servidor((_r, res) =>
+        res.writeHead(status).end(
+          JSON.stringify({
+            type: 'https://interno',
+            title: 'Solicitud inválida',
+            status,
+            detail: 'Revise',
+            instance: '/feriados',
+            codigo: 'SOLICITUD_INVALIDA',
+            errores: [{ campo: 'hasta', codigo: 'RANGO_INVALIDO', extra: 'x' }],
+            interno: 'no debe salir',
+          }),
+        ),
+      );
 
-    await expect(cliente(url).feriados(CTX, '2026-01-01', '2026-01-02')).rejects.toMatchObject({
-      problema: { status, codigo: 'ALGO' },
-    });
+      const error = await cliente(url)
+        .feriados(CTX, '2026-01-01', '2026-01-02')
+        .catch((e) => e);
+
+      expect(error.problema).toEqual({
+        type: 'https://bancoaustral.cl/errores/solicitud-invalida',
+        title: 'Solicitud inválida',
+        status,
+        detail: 'Revise',
+        codigo: 'SOLICITUD_INVALIDA',
+        errores: [{ campo: 'hasta', codigo: 'RANGO_INVALIDO' }],
+      });
+    },
+  );
+
+  it('un 200 que no es JSON → 503', async () => {
+    const url = await servidor((_r, res) => res.writeHead(200).end('<html>proxy</html>'));
+
+    const error = await cliente(url)
+      .bancos(CTX, 'LBTR')
+      .catch((e) => e);
+
+    expect(error.problema).toMatchObject({ status: 503, codigo: 'SERVICIO_NO_DISPONIBLE' });
   });
 
   it.each([

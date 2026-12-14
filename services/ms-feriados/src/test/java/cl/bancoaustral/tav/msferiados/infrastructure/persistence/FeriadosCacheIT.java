@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cl.bancoaustral.tav.msferiados.BasePostgresIT;
+import cl.bancoaustral.tav.msferiados.application.ConsultarDiaHabilUseCase;
 import cl.bancoaustral.tav.msferiados.application.port.out.FeriadoRepositoryPort;
+import cl.bancoaustral.tav.msferiados.domain.CalendarioNoDisponibleException;
 import cl.bancoaustral.tav.msferiados.domain.Feriado;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.LocalDate;
@@ -63,6 +65,20 @@ class FeriadosCacheIT extends BasePostgresIT {
         assertThatThrownBy(lista::clear).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> feriados.aniosCargados().add(2030)).isInstanceOf(UnsupportedOperationException.class);
         assertThat(feriados.entre(DESDE, HASTA)).hasSize(2);
+    }
+
+    @Autowired ConsultarDiaHabilUseCase consultarDiaHabil;
+
+    @Test
+    void unaConsultaFueraDelCalendarioNoContaminaLaCache() {
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> consultarDiaHabil.ejecutar(LocalDate.of(2028, 1, 3)))
+                    .isInstanceOf(CalendarioNoDisponibleException.class);
+        }
+        assertThat(feriados.aniosCargados()).containsExactlyInAnyOrder(2026, 2027);
+        assertThat(caches.getCache(FeriadoRepositoryAdapter.CACHE_RANGOS).get(
+                new org.springframework.cache.interceptor.SimpleKey(LocalDate.of(2028, 1, 3), LocalDate.of(2028, 1, 3))))
+                .isNull();
     }
 
     @Test

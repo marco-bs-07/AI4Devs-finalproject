@@ -7,13 +7,15 @@ const FORMATO_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** Fecha de hoy en Chile como 'YYYY-MM-DD'. */
 export function hoyEnChile(reloj: Reloj): string {
-  // en-CA formatea como YYYY-MM-DD
-  return new Intl.DateTimeFormat('en-CA', {
+  // formatToParts: no depende del formato de fecha de cada versión de ICU
+  const partes = new Intl.DateTimeFormat('en-US', {
     timeZone: ZONA_CHILE,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(reloj());
+  }).formatToParts(reloj());
+  const parte = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((p) => p.type === tipo)!.value;
+  return `${parte('year')}-${parte('month')}-${parte('day')}`;
 }
 
 /** true si es 'YYYY-MM-DD' y la fecha existe (rechaza 2026-02-30, 2026-9-18…). */

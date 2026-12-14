@@ -7,6 +7,7 @@ import cl.bancoaustral.tav.msbancos.application.ListarBancosUseCase;
 import cl.bancoaustral.tav.msbancos.domain.BancoNoEncontradoException;
 import cl.bancoaustral.tav.msbancos.domain.Servicio;
 import io.swagger.v3.oas.annotations.Operation;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
@@ -31,8 +32,14 @@ public class BancosController {
 
     @Operation(summary = "Bancos vigentes y habilitados en un servicio (LBTR o TEF), ordenados por nombre")
     @GetMapping("/bancos")
-    public List<BancoResponse> bancos(@RequestParam Servicio servicio) {
-        return listarBancos.ejecutar(servicio).stream().map(BancoResponse::de).toList();
+    public List<BancoResponse> bancos(@RequestParam(required = false) String servicio) {
+        if (servicio == null || servicio.isEmpty()) {
+            throw ErrorApi.solicitudInvalida(List.of(new ErrorCampo("servicio", "OBLIGATORIO")));
+        }
+        // Comparación exacta: el conversor de enums de Spring haría trim() y aceptaría " LBTR " (spec HU-11)
+        Servicio valor = Arrays.stream(Servicio.values()).filter(s -> s.name().equals(servicio)).findFirst()
+                .orElseThrow(() -> ErrorApi.solicitudInvalida(List.of(new ErrorCampo("servicio", "VALOR_INVALIDO"))));
+        return listarBancos.ejecutar(valor).stream().map(BancoResponse::de).toList();
     }
 
     @Operation(summary = "Detalle de un banco y su habilitación por servicio (aunque no esté vigente)")

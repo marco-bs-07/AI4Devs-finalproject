@@ -168,8 +168,8 @@ Lleva tests en `ManejadorErroresComunTest`.
 ### BFF
 - `clients/catalogosClient.ts`: `feriados(desde, hasta)` y `bancos(servicio)`, con un JWT interno **de usuario** (del contexto de la sesión), timeout y correlation-id, igual que `usuariosClient`. Los 400 y 422 se reenvían. Un **401 o 403** del servicio (por ejemplo, secretos distintos) → **503**, nunca reenviado: un 401 mandaría al usuario al login. Timeout o 5xx → 503.
 - `routes/catalogos.ts`, montado con `requiereSesion`. No exige una funcionalidad concreta: son datos de referencia para cualquier usuario con sesión.
-  - `GET /api/v1/catalogos/feriados?desde=&hasta=`. Los parámetros son **opcionales**: por defecto `[hoy, hoy+15]` (RN-04), con `hoy` calculado con el `Reloj` del BFF en America/Santiago. zod valida que la fecha sea ISO y exista, y rechaza los parámetros repetidos (los arrays). El rango lo valida ms-feriados.
-  - `GET /api/v1/catalogos/bancos?servicio=LBTR` (zod: `LBTR | TEF` en mayúsculas, **obligatorio** y sin repetirse).
+  - `GET /api/v1/catalogos/feriados?desde=&hasta=`. Los parámetros son **opcionales**: por defecto `[hoy, hoy+15]` (RN-04), con `hoy` calculado con el `Reloj` del BFF en America/Santiago. La validación del BFF es manual (sin zod: son dos parámetros de query) y comprueba que la fecha sea ISO y exista, y rechaza los parámetros repetidos (los arrays). El rango lo valida ms-feriados.
+  - `GET /api/v1/catalogos/bancos?servicio=LBTR` (validación manual: `LBTR | TEF` en mayúsculas, **obligatorio** y sin repetirse).
   - Las respuestas llevan `Cache-Control: private, max-age=300`.
 - docker-compose: el BFF recibe `MS_FERIADOS_URL` y `MS_BANCOS_URL` (ya las usa para la salud).
 
@@ -227,7 +227,7 @@ Los IT de ms-bancos activan el perfil `local` (la semilla de bancos solo se carg
 | T14 | BFF sin sesión (sin cookie, expirada o manipulada) → 401 y **el cliente no se llama**, en los dos endpoints | BFF | `catalogos.test.ts` |
 | T15 | BFF con sesión: forma reducida exacta (sin rut, vigente, servicios, tipo ni irrenunciable); el JWT recibido por el servicio es el **de usuario** (sub = usuarioId), no el de servicio; `Cache-Control` presente | BFF | `catalogos.test.ts`, `catalogosClient.test.ts` |
 | T16 | BFF: feriados sin parámetros → `{hoy, desde, hasta}` = [hoy, hoy+15] en Santiago, con reloj fijo (incluido un instante a las 22:30 hora de Chile, cuando en UTC ya es el día siguiente) | BFF | `catalogos.test.ts` |
-| T17 | BFF: zod rechaza servicio ausente o en minúsculas, fechas inválidas y parámetros repetidos, **sin llamar** al servicio | BFF | `catalogos.test.ts` |
+| T17 | BFF: la validación manual rechaza servicio ausente o en minúsculas, fechas inválidas y parámetros repetidos, **sin llamar** al servicio | BFF | `catalogos.test.ts` |
 | T18 | BFF: 400 y 422 se reenvían; 401 o 403 del servicio → 503; 500 o timeout → 503 | BFF | `catalogosClient.test.ts` |
 | T19 | Sin funcionalidad requerida: una sesión con solo CONSULTAR → 200 | BFF | `catalogos.test.ts` |
 | T20 | Evidencia de punta a punta: curl con la sesión de Ana a los dos endpoints del BFF | manual | descripción del PR |

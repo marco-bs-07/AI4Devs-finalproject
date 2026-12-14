@@ -105,7 +105,7 @@ describe('usuariosClient', () => {
     expect(recibido).toBe('abc12345-correlacion');
   });
 
-  it('400 con problema RFC 7807 se reenvía tal cual', async () => {
+  it('400 con problema RFC 7807 se reenvía con su código (sin campos internos)', async () => {
     const url = await servidor((_r, _c, res) =>
       res
         .writeHead(400)

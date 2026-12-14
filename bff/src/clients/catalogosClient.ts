@@ -1,4 +1,4 @@
-import { problema, ProblemaHttp, type Problema } from '../domain/problema';
+import { problema, problemaReenviable, ProblemaHttp, type Problema } from '../domain/problema';
 import type { ContextoInterno, FirmadorJwtInterno } from '../seguridad/jwtInterno';
 
 export interface FeriadoDeServicio {
@@ -63,9 +63,17 @@ export function crearCatalogosClient(
     } catch (e) {
       throw noDisponible(servicio, `sin respuesta (${(e as Error).name})`);
     }
-    if (r.ok) return (await r.json()) as T;
+    if (r.ok) {
+      try {
+        return (await r.json()) as T;
+      } catch {
+        throw noDisponible(servicio, `HTTP ${r.status} con cuerpo que no es JSON`);
+      }
+    }
     const cuerpo = (await r.json().catch(() => null)) as Problema | null;
-    if ((r.status === 400 || r.status === 422) && cuerpo?.codigo) throw new ProblemaHttp(cuerpo);
+    if ((r.status === 400 || r.status === 422) && cuerpo?.codigo) {
+      throw new ProblemaHttp(problemaReenviable({ ...cuerpo, status: r.status }));
+    }
     throw noDisponible(servicio, `HTTP ${r.status} ${cuerpo?.codigo ?? ''}`.trim());
   };
 

@@ -79,7 +79,7 @@ describe('GET /api/v1/catalogos/feriados', () => {
     const res = await request(app).get('/api/v1/catalogos/feriados').set('Cookie', cookie);
 
     expect(res.status).toBe(200);
-    expect(res.headers['cache-control']).toBe('private, max-age=300');
+    expect(res.headers['cache-control']).toBe('private, no-cache');
     expect(res.body).toEqual({
       hoy: '2026-12-14',
       desde: '2026-12-14',
@@ -115,10 +115,11 @@ describe('GET /api/v1/catalogos/feriados', () => {
   it('con desde y hasta los pasa tal cual y envía el contexto de la sesión', async () => {
     const { app, cookie, catalogos } = await conSesion();
 
-    await request(app)
+    const conRango = await request(app)
       .get('/api/v1/catalogos/feriados?desde=2026-09-01&hasta=2026-09-30')
       .set('Cookie', cookie);
 
+    expect(conRango.headers['cache-control']).toBe('private, max-age=300');
     expect(catalogos.llamadas.feriados[0]).toEqual({
       contexto: {
         usuarioId: ANA.id,

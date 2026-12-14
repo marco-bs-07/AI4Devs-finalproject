@@ -10,6 +10,8 @@ import type { ContextoInterno } from '../seguridad/jwtInterno';
 export const DIAS_VENTANA_CURSE = 15;
 const SERVICIOS = ['LBTR', 'TEF'] as const;
 const CACHE_CONTROL = 'private, max-age=300';
+/** Sin rango, la respuesta depende de "hoy": no se reutiliza (evita un hoy desfasado pasada la medianoche). */
+const SIN_CACHE = 'private, no-cache';
 
 export const contextoDe = (s: DatosSesion): ContextoInterno => ({
   usuarioId: s.usuario.id,
@@ -66,7 +68,7 @@ export function rutasCatalogos(catalogos: CatalogosClient, reloj: Reloj): Router
       rango.desde,
       rango.hasta,
     );
-    res.set('Cache-Control', CACHE_CONTROL).json({
+    res.set('Cache-Control', desde.valor === undefined ? SIN_CACHE : CACHE_CONTROL).json({
       hoy,
       ...rango,
       feriados: feriados.map(({ fecha, descripcion }) => ({ fecha, descripcion })),

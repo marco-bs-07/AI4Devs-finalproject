@@ -10,6 +10,10 @@ describe('fecha', () => {
     expect(hoyEnChile(() => new Date(instante))).toBe(esperado);
   });
 
+  it('hoyEnChile no depende del formato de fecha de la configuración regional (formatToParts)', () => {
+    expect(hoyEnChile(() => new Date('2027-01-01T03:00:00Z'))).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
   it.each(['2026-09-18', '2028-02-29'])('acepta %s', (f) => expect(esFechaIso(f)).toBe(true));
 
   it.each([

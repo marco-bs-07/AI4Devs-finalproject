@@ -199,7 +199,7 @@ Junto al estado de la operación se guarda el **estado del cargo** (`SIN_CARGO`,
 - Edición de operaciones y reintentos de liberación.
 - Despliegue en la nube: el proyecto se ejecuta solo en local.
 - Notificaciones por correo y otras monedas distintas del peso chileno.
-- Feriados posteriores a 2027 y feriados regionales. Desde el 17-12-2027, el rango de fechas de curse (hoy..hoy+15) llega a 2028 y el registro responde `CALENDARIO_NO_DISPONIBLE`: un año nuevo se agrega con una migración de ms-feriados.
+- Feriados posteriores a 2027 y feriados regionales. Desde el 17-12-2027, el rango de fechas de curse (hoy..hoy+15) llega a 2028 y el catálogo de feriados responde 422 `CALENDARIO_NO_DISPONIBLE` y el registro de una operación lo traduce a `FECHA_FUERA_RANGO`: un año nuevo se agrega con una migración de ms-feriados.
 
 ### **1.3. Diseño y experiencia de usuario:**
 
@@ -500,7 +500,7 @@ flowchart TB
 | **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
 | **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
 | **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient`, Resilience4j (timeouts), ShedLock | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
-| **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados legales y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
+| **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados (legales o bancario, el 31-12) y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
 | **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una, con dos niveles de habilitación: el banco (`vigente`) y cada servicio (`habilitado`). | `banco`, `banco_servicio` |
 | **sim-firmas-poderes** | Spring Boot 3.5, Java 25, Flyway | Simula el sistema Firmas, Sociedades y Poderes: grupos de apoderados por cuenta y evaluación *sin estado* de una firma con las firmas previas. | `grupo_poder`, `grupo_miembro` |
 | **sim-core-cuentas** | Spring Boot 3.5, Java 25, Flyway | Simula el core de cuentas corrientes: cuentas por titular, cargos idempotentes, reversas y escenarios forzados (bloqueo, timeout). | `cuenta`, `movimiento` |

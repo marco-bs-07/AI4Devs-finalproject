@@ -1,4 +1,4 @@
-import { problema, ProblemaHttp, type Problema } from '../domain/problema';
+import { problema, problemaReenviable, ProblemaHttp, type Problema } from '../domain/problema';
 import type { Funcionalidad, TipoUsuario } from '../domain/sesion';
 import type { FirmadorJwtInterno } from '../seguridad/jwtInterno';
 
@@ -60,7 +60,9 @@ export function crearUsuariosClient(
   /** Un 400 de ms-usuarios se reenvía tal cual (RFC 7807); cualquier otro error es 503. */
   const fallar = async (respuesta: Response): Promise<never> => {
     const cuerpo = (await respuesta.json().catch(() => null)) as Problema | null;
-    if (respuesta.status === 400 && cuerpo?.codigo) throw new ProblemaHttp(cuerpo);
+    if (respuesta.status === 400 && cuerpo?.codigo) {
+      throw new ProblemaHttp(problemaReenviable({ ...cuerpo, status: 400 }));
+    }
     throw noDisponible(`HTTP ${respuesta.status} ${cuerpo?.codigo ?? ''}`.trim());
   };
 

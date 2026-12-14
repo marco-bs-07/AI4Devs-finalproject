@@ -77,6 +77,7 @@ class BancosControllerIT extends BasePostgresIT {
             "/bancos?servicio=,      servicio, OBLIGATORIO",
             "/bancos?servicio=lbtr,  servicio, VALOR_INVALIDO",
             "/bancos?servicio=XYZ,   servicio, VALOR_INVALIDO",
+            "/bancos?servicio=%20LBTR%20, servicio, VALOR_INVALIDO",
             "/bancos/0102,           codigo,   VALOR_INVALIDO",
             "/bancos/ABC,            codigo,   VALOR_INVALIDO",
     })
