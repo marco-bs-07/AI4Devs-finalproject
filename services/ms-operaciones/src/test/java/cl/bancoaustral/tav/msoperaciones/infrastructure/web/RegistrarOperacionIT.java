@@ -183,6 +183,12 @@ class RegistrarOperacionIT extends BaseOperacionesIT {
     }
 
     @Test
+    void unNulEnElNombreEs400YNo500() throws Exception {
+        assertError(registrar(cuerpo(con("nombreBeneficiario", "\"Servicios\\u0000Andes\"")), token(ana())), 400,
+                "SOLICITUD_INVALIDA", "nombreBeneficiario", "VALOR_INVALIDO");
+    }
+
+    @Test
     void glosaVaciaSeGuardaComoNula() throws Exception {
         var r = registrar(cuerpo(con("glosa", "\"  \"")), token(ana()));
         assertThat(r.getStatusCode().value()).isEqualTo(201);

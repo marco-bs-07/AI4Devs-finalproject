@@ -9,6 +9,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import java.time.Clock;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -36,10 +40,27 @@ public class OperacionesController {
         this.reloj = reloj;
     }
 
-    @Operation(summary = "Registra una transferencia de alto valor (HU-03): queda REGISTRADA y SIN_CARGO")
+    @Operation(summary = "Registra una transferencia de alto valor (HU-03): queda REGISTRADA y SIN_CARGO",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = RegistroOperacionRequestDoc.class))))
+    @ApiResponses({
+        @ApiResponse(responseCode = "201", description = "Operación registrada",
+                content = @Content(schema = @Schema(implementation = OperacionResponse.class))),
+        @ApiResponse(responseCode = "400", description = "Campos inválidos (errores[]), FECHA_FUERA_RANGO o "
+                + "FECHA_NO_HABIL", content = @Content(mediaType = "application/problem+json")),
+        @ApiResponse(responseCode = "401", description = "TOKEN_INTERNO_INVALIDO",
+                content = @Content(mediaType = "application/problem+json")),
+        @ApiResponse(responseCode = "403", description = "SIN_FUNCIONALIDAD o ACCESO_DENEGADO",
+                content = @Content(mediaType = "application/problem+json")),
+        @ApiResponse(responseCode = "422", description = "CORTE_HORARIO, CUENTA_ABONO_IGUAL_CARGO, "
+                + "CUENTA_NO_PERTENECE o BANCO_NO_PARTICIPA", content = @Content(mediaType = "application/problem+json")),
+        @ApiResponse(responseCode = "503", description = "SERVICIO_NO_DISPONIBLE: no se creó la operación",
+                content = @Content(mediaType = "application/problem+json"))})
     @PostMapping(path = "/operaciones", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    public OperacionResponse registrar(ContextoUsuario contexto, @RequestBody(required = false) String cuerpo) {
+    public OperacionResponse registrar(@io.swagger.v3.oas.annotations.Parameter(hidden = true) ContextoUsuario contexto,
+            @RequestBody(required = false) String cuerpo) {
         Solicitante solicitante = solicitante(contexto);
         registrar.autorizar(solicitante);
         var operacion = registrar.ejecutar(solicitante, LectorSolicitudRegistro.leer(objeto(cuerpo)));

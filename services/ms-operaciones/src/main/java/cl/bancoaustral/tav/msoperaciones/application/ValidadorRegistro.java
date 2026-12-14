@@ -31,6 +31,8 @@ public final class ValidadorRegistro {
     static final int GLOSA_MAX = 100;
     private static final Pattern CUENTA = Pattern.compile("^[0-9]{1,20}$");
     private static final Pattern BANCO = Pattern.compile("^[0-9]{3}$");
+    /** Caracteres de control (NUL, saltos de línea, tabuladores…): PostgreSQL rechaza el NUL y no tienen uso aquí. */
+    private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
     private static final Pattern FECHA = Pattern.compile("^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
 
     private ValidadorRegistro() {}
@@ -101,6 +103,10 @@ public final class ValidadorRegistro {
                 return null;
             }
             String limpio = valor.strip();
+            if (CONTROL.matcher(limpio).find()) {
+                error(campo, VALOR_INVALIDO);
+                return null;
+            }
             int largo = limpio.codePointCount(0, limpio.length());
             if (largo < NOMBRE_MIN || largo > NOMBRE_MAX) {
                 error(campo, LONGITUD_INVALIDA);
@@ -152,6 +158,10 @@ public final class ValidadorRegistro {
                 return null;
             }
             String limpia = valor.strip();
+            if (CONTROL.matcher(limpia).find()) {
+                error(campo, VALOR_INVALIDO);
+                return null;
+            }
             if (limpia.codePointCount(0, limpia.length()) > GLOSA_MAX) {
                 error(campo, LONGITUD_INVALIDA);
                 return null;

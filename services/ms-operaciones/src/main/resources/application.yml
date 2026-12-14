@@ -8,6 +8,11 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/tav}
     username: ${DB_USER:operaciones}
     password: ${DB_PASSWORD:}
+    # El registro tiene un plazo total (tav.registro.presupuesto): sin conexión en 2 s se responde 503
+    hikari:
+      connection-timeout: 2000
+      # Tope por sentencia (también los INSERT del flush), parte del plazo total del registro
+      connection-init-sql: "SET statement_timeout = '2s'"
   jpa:
     open-in-view: false
     hibernate:
@@ -39,6 +44,10 @@ springdoc:
     path: /swagger-ui.html
 
 tav:
+  registro:
+    # Plazo entre el inicio del registro y el guardado. Peor caso: 5 s + 2 s (conexión) + 2 s (sentencias) < 10 s,
+    # el timeout del BFF (TIMEOUT_OPERACIONES_MS). Pasado el plazo no se guarda: 503 sin operación creada.
+    presupuesto: 5s
   # Servicios que consulta el registro (HU-03). Timeouts: connect 1 s, read 2 s (readme §2.1).
   servicios:
     timeout-conexion: 1s
@@ -57,7 +66,8 @@ tav:
 logging:
   level:
     # PostgreSQL incluye la fila (cuentas completas) en el detalle de las violaciones de restricciones.
-    # OperacionRepositoryAdapter registra su propio mensaje con el nombre de la restricción.
+    # Cada adaptador de persistencia registra su propio mensaje con el SQLState y la restricción, sin la fila
+    # (OperacionRepositoryAdapter; las HU-04/05 deben seguir el mismo patrón).
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
   pattern:
     # correlation-id propagado por el BFF (FiltroCorrelationId de tav-comun)

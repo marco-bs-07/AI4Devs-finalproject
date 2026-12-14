@@ -6,6 +6,7 @@ import cl.bancoaustral.tav.msoperaciones.domain.EventoHistorial;
 import cl.bancoaustral.tav.msoperaciones.domain.Operacion;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
+import java.sql.SQLException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,12 +54,19 @@ public class OperacionRepositoryAdapter implements OperacionRepositoryPort {
                 operacion.creadoEn(), operacion.actualizadoEn());
     }
 
+    /** SQLState y nombre de la restricción, sin el mensaje de PostgreSQL (que trae la fila). */
     private static String restriccion(Throwable e) {
+        String sqlState = null;
+        String nombre = null;
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (t instanceof ConstraintViolationException cv && cv.getConstraintName() != null) {
-                return "restricción " + cv.getConstraintName();
+                nombre = cv.getConstraintName();
+            }
+            if (t instanceof SQLException sql && sqlState == null) {
+                sqlState = sql.getSQLState();
             }
         }
-        return e.getClass().getSimpleName();
+        return "SQLState " + sqlState + (nombre == null ? "" : ", restricción " + nombre) + " ("
+                + e.getClass().getSimpleName() + ")";
     }
 }

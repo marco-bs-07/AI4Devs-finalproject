@@ -97,6 +97,17 @@ class ValidadorRegistroTest {
     }
 
     @Test
+    void caracteresDeControlEnNombreOGlosaSonValorInvalido() {
+        assertThat(errores(con("nombreBeneficiario", "Servicios\u0000Andes")))
+                .containsExactly(new ErrorDeCampo("nombreBeneficiario", "VALOR_INVALIDO"));
+        assertThat(errores(con("nombreBeneficiario", "Servicios\nAndes")))
+                .containsExactly(new ErrorDeCampo("nombreBeneficiario", "VALOR_INVALIDO"));
+        assertThat(errores(con("glosa", "Pago\tproveedor")))
+                .containsExactly(new ErrorDeCampo("glosa", "VALOR_INVALIDO"));
+        assertThat(errores(con("nombreBeneficiario", "Ñuñoa & Cía. Ltda."))).isEmpty();
+    }
+
+    @Test
     void normalizaNombreGlosaYRut() {
         var c = ValidadorRegistro.validar(new SolicitudRegistro("0011223344", "10000013-k", "  Servicios Andes  ",
                 "102", "987654321", 1L, "2026-12-14", "   ", List.of()), HOY);

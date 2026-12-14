@@ -23,6 +23,9 @@ import cl.bancoaustral.tav.msoperaciones.domain.ServicioNoDisponibleException;
 import cl.bancoaustral.tav.msoperaciones.domain.SolicitudInvalidaException;
 import cl.bancoaustral.tav.msoperaciones.domain.TipoEvento;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -70,7 +73,7 @@ class RegistrarOperacionUseCaseTest {
             return new Operacion(op.id(), 1000L, op.datos(), op.estado(), op.estadoCargo(), op.creadoEn(),
                     op.actualizadoEn());
         };
-        return new RegistrarOperacionUseCase(calendario, bancos, core, repositorio, reloj);
+        return new RegistrarOperacionUseCase(calendario, bancos, core, repositorio, reloj, Duration.ofSeconds(5));
     }
 
     static SolicitudRegistro solicitud(String fecha, String banco, String cuentaAbono) {
@@ -205,5 +208,45 @@ class RegistrarOperacionUseCaseTest {
         assertThat(LocalDate.now(reloj)).isEqualTo(LocalDate.of(2026, 12, 14));
         assertThatThrownBy(() -> casoDeUso().ejecutar(SOLICITANTE, solicitud("2026-12-30", "102", "1")))
                 .isInstanceOf(SolicitudInvalidaException.class);
+    }
+
+    /** Reloj que avanza lo indicado cada vez que se consulta (simula consultas remotas lentas). */
+    static Clock relojQueAvanza(Instant inicio, Duration paso) {
+        return new Clock() {
+            private Instant ahora = inicio;
+
+            @Override
+            public ZoneId getZone() {
+                return CHILE;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zona) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                Instant actual = ahora;
+                ahora = ahora.plus(paso);
+                return actual;
+            }
+        };
+    }
+
+    @Test
+    void siSeAgotaElPresupuestoNoGuardaYEs503() {
+        reloj = relojQueAvanza(LocalDateTime.of(2026, 12, 14, 10, 0).atZone(CHILE).toInstant(), Duration.ofSeconds(6));
+
+        assertThatThrownBy(() -> casoDeUso().ejecutar(SOLICITANTE, feliz()))
+                .isInstanceOf(ServicioNoDisponibleException.class);
+        assertThat(llamadas).doesNotContain("guardar");
+        assertThat(guardada).isNull();
+    }
+
+    @Test
+    void dentroDelPresupuestoGuarda() {
+        reloj = relojQueAvanza(LocalDateTime.of(2026, 12, 14, 10, 0).atZone(CHILE).toInstant(), Duration.ofSeconds(1));
+        assertThat(casoDeUso().ejecutar(SOLICITANTE, feliz()).numero()).isEqualTo(1000L);
     }
 }
