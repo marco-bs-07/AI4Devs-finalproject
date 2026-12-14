@@ -25,3 +25,49 @@ main {
   flex: 1;
   padding: 24px;
 }
+main {
+  min-width: 0;
+}
+
+/* Desde 360 px sin scroll horizontal (TAV-FE-03): cabecera en varias líneas y menú arriba */
+@media (max-width: 600px) {
+  mat-toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 56px;
+    padding: 8px;
+    row-gap: 4px;
+    white-space: normal;
+    font-size: 16px;
+  }
+  .espacio {
+    display: none;
+  }
+  .empresa,
+  .usuario {
+    flex: 1 1 100%;
+    margin-right: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cuerpo {
+    flex-direction: column;
+    min-height: auto;
+  }
+  nav {
+    width: auto;
+    border-right: none;
+    border-bottom: 1px solid #e0e0e0;
+  }
+  nav mat-nav-list {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0;
+  }
+  nav a[mat-list-item] {
+    width: auto;
+  }
+  main {
+    padding: 8px;
+  }
+}
