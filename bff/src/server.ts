@@ -24,7 +24,11 @@ const app = crearApp({
     correlationIdActual,
   ),
   catalogos: crearCatalogosClient(
-    { feriados: config.MS_FERIADOS_URL, bancos: config.MS_BANCOS_URL },
+    {
+      feriados: config.MS_FERIADOS_URL,
+      bancos: config.MS_BANCOS_URL,
+      cuentas: config.SIM_CORE_CUENTAS_URL,
+    },
     firmador,
     config.TIMEOUT_SERVICIOS_MS,
     correlationIdActual,

@@ -23,6 +23,11 @@ spring:
     locations: classpath:db/migration
   jackson:
     time-zone: America/Santiago
+    # JSON estricto en los montos (spec HU-12a): "100" o 1.5 → 400
+    mapper:
+      allow-coercion-of-scalars: false
+    deserialization:
+      accept-float-as-int: false
 
 management:
   endpoints:
@@ -39,12 +44,20 @@ springdoc:
     path: /swagger-ui.html
 
 tav:
+  core:
+    # Escenario forzado de timeout: más que los 3 s del cliente en ms-operaciones (readme §2.1)
+    retardo-timeout: 5s
   seguridad:
     jwt-interno:
       # Secreto compartido con el BFF (ADR-0003). Sin él, el servicio no arranca.
       secreto: ${JWT_INTERNO_SECRET:}
 
 logging:
+  level:
+    # PostgreSQL incluye la fila (cuenta completa) en el detalle de las violaciones de CHECK, también en el nivel
+    # ERROR. Se apaga, y MovimientoRepositoryAdapter registra su propio mensaje con la restricción y la cuenta
+    # enmascarada. Los interbloqueos y las caídas de conexión llegan como excepciones al manejador común.
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
   pattern:
     # correlation-id propagado por el BFF (FiltroCorrelationId de tav-comun)
     correlation: "[%X{correlationId:-}] "
