@@ -54,8 +54,9 @@ tav:
 
 logging:
   level:
-    # El UNIQUE de idempotencia es una ruta esperada y PostgreSQL incluye la fila (cuenta completa) en el detalle
-    # de las violaciones: no se registra (hallazgo 8 de la revisión de HU-12a)
+    # PostgreSQL incluye la fila (cuenta completa) en el detalle de las violaciones de CHECK, también en el nivel
+    # ERROR. Se apaga, y MovimientoRepositoryAdapter registra su propio mensaje con la restricción y la cuenta
+    # enmascarada. Los interbloqueos y las caídas de conexión llegan como excepciones al manejador común.
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
   pattern:
     # correlation-id propagado por el BFF (FiltroCorrelationId de tav-comun)

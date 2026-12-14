@@ -141,6 +141,8 @@ class CargarUseCaseTest {
         reversar.ejecutar(x);
 
         assertThat(core.operacionesBloqueadas).containsExactly(x, x);
+        // Mismo orden en el cargo y en la reversa (operación → cuenta): sin interbloqueos
+        assertThat(core.bloqueos).containsExactly("operacion", "cuenta", "operacion", "cuenta");
     }
 
     @Test

@@ -29,6 +29,8 @@ class CoreEnMemoria implements CuentaRepositoryPort, MovimientoRepositoryPort, T
     final List<Movimiento> movimientos = new ArrayList<>();
     final java.util.Set<UUID> reversasSinCargo = new java.util.HashSet<>();
     final List<UUID> operacionesBloqueadas = new ArrayList<>();
+    /** Secuencia de bloqueos tomados (operación y cuenta), para comprobar el orden. */
+    final List<String> bloqueos = new ArrayList<>();
     int esperas;
     int transacciones;
     /** Simula que otra transacción confirmó este movimiento justo antes del INSERT (carrera con el UNIQUE). */
@@ -64,6 +66,7 @@ class CoreEnMemoria implements CuentaRepositoryPort, MovimientoRepositoryPort, T
 
     @Override
     public Optional<Cuenta> bloquearParaActualizar(String numero) {
+        bloqueos.add("cuenta");
         return porNumero(numero);
     }
 
@@ -94,6 +97,7 @@ class CoreEnMemoria implements CuentaRepositoryPort, MovimientoRepositoryPort, T
     @Override
     public void bloquearOperacion(UUID idOperacion) {
         operacionesBloqueadas.add(idOperacion);
+        bloqueos.add("operacion");
     }
 
     @Override
