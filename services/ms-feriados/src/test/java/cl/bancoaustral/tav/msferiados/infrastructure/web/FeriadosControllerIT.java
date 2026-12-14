@@ -17,16 +17,16 @@ class FeriadosControllerIT extends BasePostgresIT {
 
     /**
      * Oráculo independiente del SQL (T4). Fuente: Código del Trabajo y leyes 19.668 (traslados al lunes),
-     * 20.299 (Iglesias Evangélicas), 20.215 (17/20 de septiembre: no aplica en 2026–2027), 21.357 (solsticio).
+     * 20.299 (Iglesias Evangélicas), 21.357 (solsticio). 17-09: feriado adicional (decisión de Marco).
      * 31-12: feriado bancario (decisión de Marco, spec HU-11). Pascua 2026-04-05 y 2027-03-28.
      */
     static final List<String> FERIADOS_2026 = List.of("2026-01-01", "2026-04-03", "2026-04-04", "2026-05-01",
-            "2026-05-21", "2026-06-21", "2026-06-29", "2026-07-16", "2026-08-15", "2026-09-18", "2026-09-19",
+            "2026-05-21", "2026-06-21", "2026-06-29", "2026-07-16", "2026-08-15", "2026-09-17", "2026-09-18", "2026-09-19",
             "2026-10-12", "2026-10-31", "2026-11-01", "2026-12-08", "2026-12-25", "2026-12-31");
     static final List<String> FERIADOS_2027 = List.of("2027-01-01", "2027-03-26", "2027-03-27", "2027-05-01",
             "2027-05-21", "2027-06-21",
             "2027-06-28", // San Pedro y San Pablo: el 29 es martes → lunes 28 (ley 19.668)
-            "2027-07-16", "2027-08-15", "2027-09-18", "2027-09-19",
+            "2027-07-16", "2027-08-15", "2027-09-17", "2027-09-18", "2027-09-19",
             "2027-10-11", // Encuentro de Dos Mundos: el 12 es martes → lunes 11 (ley 19.668)
             "2027-10-31", "2027-11-01", "2027-12-08", "2027-12-25", "2027-12-31");
 
@@ -51,10 +51,13 @@ class FeriadosControllerIT extends BasePostgresIT {
     // --- T5 · /feriados ---
 
     @Test
-    void septiembreDevuelveExactamenteEl18YEl19ConSusDatos() {
+    void septiembreDevuelveExactamenteEl17El18YEl19ConSusDatos() {
         JsonNode r = feriados("2026-09-01", "2026-09-30");
 
-        assertThat(fechas(r)).containsExactly("2026-09-18", "2026-09-19");
+        assertThat(fechas(r)).containsExactly("2026-09-17", "2026-09-18", "2026-09-19");
+        assertThat(r.get(0).get("tipo").asText()).isEqualTo("CIVIL");
+        assertThat(r.get(0).get("irrenunciable").asBoolean()).isFalse();
+        r = feriados("2026-09-18", "2026-09-18");
         assertThat(r.get(0).get("descripcion").asText()).isEqualTo("Independencia Nacional");
         assertThat(r.get(0).get("tipo").asText()).isEqualTo("CIVIL");
         assertThat(r.get(0).get("irrenunciable").asBoolean()).isTrue();
@@ -80,6 +83,8 @@ class FeriadosControllerIT extends BasePostgresIT {
     @ParameterizedTest(name = "{0} → habil={1}, motivo={2}")
     @CsvSource({
             "2026-09-18, false, FERIADO",
+            "2026-09-17, false, FERIADO",
+            "2027-09-17, false, FERIADO",
             "2026-10-17, false, FIN_DE_SEMANA",
             "2026-04-04, false, FERIADO",
             "2026-12-31, false, FERIADO",

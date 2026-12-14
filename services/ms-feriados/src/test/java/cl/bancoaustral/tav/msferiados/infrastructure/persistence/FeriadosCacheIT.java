@@ -64,7 +64,7 @@ class FeriadosCacheIT extends BasePostgresIT {
 
         assertThatThrownBy(lista::clear).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> feriados.aniosCargados().add(2030)).isInstanceOf(UnsupportedOperationException.class);
-        assertThat(feriados.entre(DESDE, HASTA)).hasSize(2);
+        assertThat(feriados.entre(DESDE, HASTA)).hasSize(3);
     }
 
     @Autowired ConsultarDiaHabilUseCase consultarDiaHabil;

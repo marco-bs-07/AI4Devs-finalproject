@@ -2,8 +2,9 @@
 -- Van en la migración (no en db/seed) porque son datos de referencia reales: sin ellos, con cualquier perfil,
 -- todos los días serían hábiles. Se excluyen los feriados regionales (LBTR es nacional).
 -- Traslados: ley 19.668 (San Pedro y San Pablo, Encuentro de Dos Mundos al lunes más cercano),
--- ley 20.299 (Iglesias Evangélicas), ley 20.215 (17 y 20 de septiembre: no aplica en 2026 ni 2027),
--- ley 21.357 (Pueblos Indígenas: día del solsticio de invierno). Feriados de años nuevos → nueva migración.
+-- ley 20.299 (Iglesias Evangélicas), ley 21.357 (Pueblos Indígenas: día del solsticio de invierno).
+-- 17 de septiembre: feriado adicional de Fiestas Patrias en 2026 y 2027 (decisión de Marco al revisar el PR de HU-11).
+-- Feriados de años nuevos → nueva migración.
 
 CREATE TABLE feriado (
     fecha          date         PRIMARY KEY,
@@ -23,6 +24,7 @@ INSERT INTO feriado (fecha, descripcion, tipo, irrenunciable) VALUES
     ('2026-06-29', 'San Pedro y San Pablo',                          'RELIGIOSO', false),
     ('2026-07-16', 'Virgen del Carmen',                              'RELIGIOSO', false),
     ('2026-08-15', 'Asunción de la Virgen',                          'RELIGIOSO', false),
+    ('2026-09-17', 'Fiestas Patrias (feriado adicional)',            'CIVIL',     false),
     ('2026-09-18', 'Independencia Nacional',                         'CIVIL',     true),
     ('2026-09-19', 'Día de las Glorias del Ejército',                'CIVIL',     true),
     ('2026-10-12', 'Encuentro de Dos Mundos',                        'CIVIL',     false),
@@ -41,6 +43,7 @@ INSERT INTO feriado (fecha, descripcion, tipo, irrenunciable) VALUES
     ('2027-06-28', 'San Pedro y San Pablo',                          'RELIGIOSO', false),
     ('2027-07-16', 'Virgen del Carmen',                              'RELIGIOSO', false),
     ('2027-08-15', 'Asunción de la Virgen',                          'RELIGIOSO', false),
+    ('2027-09-17', 'Fiestas Patrias (feriado adicional)',            'CIVIL',     false),
     ('2027-09-18', 'Independencia Nacional',                         'CIVIL',     true),
     ('2027-09-19', 'Día de las Glorias del Ejército',                'CIVIL',     true),
     ('2027-10-11', 'Encuentro de Dos Mundos',                        'CIVIL',     false),

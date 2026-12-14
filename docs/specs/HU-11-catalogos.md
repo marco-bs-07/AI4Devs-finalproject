@@ -111,7 +111,7 @@ Característica: Catálogos de feriados y bancos
   - `FeriadosController` y `DiasHabilesController`, con DTOs como records.
 - **Migración `V2__feriados.sql`:** tabla del readme §3 **y los datos 2026–2027 en la misma migración**. No van en `db/seed` porque son datos de referencia reales: sin ellos, con cualquier perfil, todos los días serían hábiles.
 
-Feriados que se cargan. Se calcularon las fechas de Pascua y los traslados de las leyes 19.668, 20.299 y 20.215; las fechas se verifican en un test.
+Feriados que se cargan. Se calcularon las fechas de Pascua y los traslados de las leyes 19.668 y 20.299, más el 17-09 por decisión de negocio; las fechas se verifican en un test.
 
 | 2026 | 2027 | Descripción | Tipo | Irrenunciable |
 |---|---|---|---|---|
@@ -133,7 +133,7 @@ Feriados que se cargan. Se calcularon las fechas de Pascua y los traslados de la
 | 12-25 | 12-25 | Navidad | RELIGIOSO | sí |
 | 12-31 | 12-31 | Feriado bancario de fin de año | **BANCARIO** | no |
 
-Se excluyen los feriados **regionales** (7 de junio en Arica y Parinacota, 20 de agosto en Chillán): LBTR es nacional. No hay 17 ni 20 de septiembre adicionales: en 2026 y 2027 no se dan las condiciones de la ley 20.215 (17 en lunes o 20 en viernes). Tampoco hay elecciones nacionales en esos años.
+Se excluyen los feriados **regionales** (7 de junio en Arica y Parinacota, 20 de agosto en Chillán): LBTR es nacional. El **17 de septiembre** se agrega como feriado adicional de Fiestas Patrias en 2026 y 2027 (tipo CIVIL, no irrenunciable): lo pidió Marco al revisar el PR. No hay 20 de septiembre adicional. Tampoco hay elecciones nacionales en esos años.
 
 ### ms-bancos (hexagonal)
 - **domain:** `Banco(codigo, nombre, rut, vigente, Map<Servicio, Boolean> habilitaciones)`, `Servicio {LBTR, TEF}`.
