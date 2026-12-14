@@ -19,6 +19,12 @@
             <groupId>cl.bancoaustral.tav</groupId>
             <artifactId>tav-comun</artifactId>
         </dependency>
+        <!-- Servicios simulados en los IT (contratos de readme §2.2; sustituye a Pact, ADR-0001) -->
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock-standalone</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

@@ -39,12 +39,26 @@ springdoc:
     path: /swagger-ui.html
 
 tav:
+  # Servicios que consulta el registro (HU-03). Timeouts: connect 1 s, read 2 s (readme §2.1).
+  servicios:
+    timeout-conexion: 1s
+    timeout-lectura: 2s
+    feriados:
+      url: ${MS_FERIADOS_URL:http://ms-feriados:8083}
+    bancos:
+      url: ${MS_BANCOS_URL:http://ms-bancos:8084}
+    core:
+      url: ${SIM_CORE_CUENTAS_URL:http://sim-core-cuentas:8086}
   seguridad:
     jwt-interno:
       # Secreto compartido con el BFF (ADR-0003). Sin él, el servicio no arranca.
       secreto: ${JWT_INTERNO_SECRET:}
 
 logging:
+  level:
+    # PostgreSQL incluye la fila (cuentas completas) en el detalle de las violaciones de restricciones.
+    # OperacionRepositoryAdapter registra su propio mensaje con el nombre de la restricción.
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
   pattern:
     # correlation-id propagado por el BFF (FiltroCorrelationId de tav-comun)
     correlation: "[%X{correlationId:-}] "
