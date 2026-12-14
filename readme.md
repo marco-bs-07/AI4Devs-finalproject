@@ -371,7 +371,7 @@ Contraseña de todos los usuarios de demo: `Austral2026!`.
 
 | Empresa | RUT | Cuentas (core) |
 |---|---|---|
-| Inversiones Los Robles SpA | 76.123.456-0 | `0011223344` saldo $2.000.000.000 · `0011223345` saldo $1.000.000 (saldo insuficiente) · `0011223346` **bloqueada** · `0011223347` **simula timeout** |
+| Inversiones Los Robles SpA | 76.123.456-0 | `0011223344` saldo $2.000.000.000 · `0011223345` saldo $1.000.000 (saldo insuficiente) · `0011223346` saldo $500.000.000, **bloqueada** · `0011223347` saldo $500.000.000, **simula timeout** |
 | Comercial Pacífico Ltda. | 77.654.321-7 | `0022334455` saldo $300.000.000 |
 
 Catálogos:
@@ -554,10 +554,12 @@ flowchart TB
 
 | Método y ruta | Función |
 |---|---|
-| `GET /cuentas?rutTitular=` | Cuentas de una empresa |
-| `POST /cargos` | Recibe `{idOperacion, cuenta, monto}` y devuelve `OK \| SALDO_INSUFICIENTE \| CUENTA_BLOQUEADA`. Idempotente |
-| `GET /cargos/{idOperacion}` | Estado del cargo, para la conciliación |
-| `POST /cargos/{idOperacion}/reversa` | Reversa (idempotente; `NO_APLICA` si no hubo cargo) |
+| `GET /cuentas?rutTitular=` | Cuentas de una empresa: `[{numero, moneda, saldo, estado}]`, ordenadas por número. RUT sin puntos y con guion (`76123456-0`); otro formato → 400 |
+| `POST /cargos` | Recibe `{idOperacion, cuenta, monto}` y devuelve `200 {idOperacion, resultado: OK \| SALDO_INSUFICIENTE \| CUENTA_BLOQUEADA, saldoResultante}`. Idempotente: repetir el mismo cargo devuelve el resultado guardado; con otra cuenta u otro monto → 409 `CARGO_INCONSISTENTE`; tras la reversa → 409 `CARGO_REVERSADO`. Cuenta inexistente → 404 `CUENTA_NO_ENCONTRADA`. La cuenta con `simular_timeout` espera 5 s (más que los 3 s del cliente), responde 504 `TIEMPO_EXCEDIDO` y **no aplica el cargo** |
+| `GET /cargos/{idOperacion}` | Estado del cargo, para la conciliación: `{idOperacion, cuenta, monto, estado: APLICADO \| REVERSADO, aplicadoEn, reversadoEn}`; sin cargo aplicado → 404 `CARGO_NO_ENCONTRADO` |
+| `POST /cargos/{idOperacion}/reversa` | Reversa idempotente: `REVERSADA` (con el saldo resultante) o `NO_APLICA` si no hubo cargo. Responde de inmediato y no mira el estado de la cuenta |
+
+Todas las rutas exigen un JWT interno **de usuario**: el simulador representa un sistema externo y no valida pertenencia ni funcionalidades (RN-02 se valida en el BFF y en ms-operaciones). Los jobs sin usuario (cargo programado y conciliación) necesitarán habilitar el token de servicio en sus rutas, con un ADR, cuando se implementen.
 
 #### Algoritmo de evaluación de firma (sim-firmas-poderes)
 
@@ -1122,7 +1124,7 @@ Relación 1:N entre grupo y miembros. Un apoderado puede pertenecer a varios gru
 | movimiento.saldo_resultante | `numeric(15,0)` | NOT NULL | Saldo tras el movimiento |
 | movimiento.creado_en | `timestamptz` | NOT NULL | Momento |
 
-Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de cargos y reversas.
+Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de cargos y reversas. El estado del cargo (`APLICADO` o `REVERSADO`) y sus fechas se derivan de los movimientos: no hay columna de estado. Un cargo rechazado (saldo o bloqueo) no deja movimiento. `cuenta.rut_titular` usa el formato del sistema (`76123456-0`).
 
 ---
 
@@ -1485,14 +1487,15 @@ SesionResponse:
 
 Una petición con sesión vigente renueva la cookie (ventana deslizante de 15 min, con un tope de 8 h desde el login). El 401 de login es siempre el mismo, exista o no el RUT.
 
-**Catálogos (HU-11)**
+**Catálogos (HU-11 y HU-12a)**
 
-Requieren sesión, pero no una funcionalidad concreta. Responden con `Cache-Control: private, max-age=300`.
+Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con rango responden con `Cache-Control: private, max-age=300`; feriados sin rango y cuentas, con `private, no-cache` (dependen del día o de la empresa activa).
 
 | Método y ruta | Respuesta OK | Errores |
 |---|---|---|
 | `GET /api/v1/catalogos/feriados[?desde=&hasta=]` | `200 {hoy, desde, hasta, feriados: [{fecha, descripcion}]}`. Sin parámetros, el rango es hoy..hoy+15 (RN-04), con `hoy` en hora de Chile: el selector de fecha no depende de la zona del navegador | 401 `NO_AUTENTICADO` · 400 `SOLICITUD_INVALIDA` (`OBLIGATORIO`, `VALOR_INVALIDO`, `RANGO_INVALIDO`) · 422 `CALENDARIO_NO_DISPONIBLE` · 503 |
 | `GET /api/v1/catalogos/bancos?servicio=LBTR\|TEF` | `200 [{codigo, nombre}]`: bancos vigentes y habilitados en el servicio, ordenados por nombre | 401 · 400 (`servicio`: `OBLIGATORIO` o `VALOR_INVALIDO`) · 503 |
+| `GET /api/v1/catalogos/cuentas` | `200 [{numero, moneda}]`: cuentas de la **empresa activa** (el RUT sale de la sesión; los parámetros se ignoran). Incluye las bloqueadas y no trae saldo: el saldo solo se muestra al liberar y el bloqueo lo controla el core al cargar | 401 · 503 |
 
 **Catálogo de códigos de error de negocio**
 
@@ -1507,6 +1510,11 @@ Requieren sesión, pero no una funcionalidad concreta. Responden con `Cache-Cont
 | `TOKEN_INTERNO_INVALIDO` | 401 | (Interno, servicio a servicio) JWT interno ausente o inválido |
 | `CALENDARIO_NO_DISPONIBLE` | 422 | No hay feriados cargados para algún año de la fecha o del rango |
 | `BANCO_NO_ENCONTRADO` | 404 | (Interno) El código no existe en ms-bancos |
+| `CUENTA_NO_ENCONTRADA` | 404 | (Interno) La cuenta no existe en el core |
+| `CARGO_NO_ENCONTRADO` | 404 | (Interno) La operación no tiene un cargo aplicado en el core |
+| `CARGO_INCONSISTENTE` | 409 | (Interno) El `idOperacion` ya tiene un cargo con otra cuenta u otro monto |
+| `CARGO_REVERSADO` | 409 | (Interno) El cargo de la operación ya fue reversado |
+| `TIEMPO_EXCEDIDO` | 504 | (Interno) Escenario forzado de timeout del core; el cargo no se aplica |
 | `ACCESO_DENEGADO` | 403 | (Interno) Token de servicio fuera de las rutas declaradas, o token de usuario con otro `usuarioId` |
 | `MONTO_INVALIDO` | 400 | Monto < 1 o no entero |
 | `FECHA_FUERA_RANGO` | 400 | Fecha de curse anterior a hoy o posterior a hoy + 15 |
@@ -1546,7 +1554,8 @@ Requieren sesión, pero no una funcionalidad concreta. Responden con `Cache-Cont
 | HU-09 | Cargo programado de operaciones liberadas con fecha futura | Media | 5 |
 | HU-10 | Token virtual (pantalla y CLI) | Media | 3 |
 | HU-11 | Catálogos de feriados y bancos | Alta | 3 |
-| HU-12 | Simuladores de poderes y de core de cuentas | Alta | 8 |
+| HU-12a | Simulador del core de cuentas (entrega 2: lo necesita HU-03) | Alta | 5 |
+| HU-12b | Simulador de firmas y poderes (entrega final: lo necesita HU-04) | Alta | 3 |
 
 A continuación se detallan las tres historias principales.
 
@@ -1558,7 +1567,7 @@ A continuación se detallan las tres historias principales.
 |---|---|
 | Prioridad | Alta (MoSCoW: Must) |
 | Estimación | 8 SP |
-| Dependencias | HU-01, HU-02, HU-11, HU-12 (cuentas del core) |
+| Dependencias | HU-01, HU-02, HU-11, HU-12a (cuentas del core) |
 | Reglas | RN-01 a RN-07, RN-22 |
 
 **Como** usuario de una empresa con la funcionalidad *Registrar* (delegado o apoderado),
@@ -1635,7 +1644,7 @@ Característica: Registro de transferencia de alto valor
 |---|---|
 | Prioridad | Alta (Must) |
 | Estimación | 13 SP |
-| Dependencias | HU-03, HU-10, HU-12 (sim-firmas-poderes) |
+| Dependencias | HU-03, HU-10, HU-12b (sim-firmas-poderes) |
 | Reglas | RN-07 a RN-15 |
 
 **Como** apoderado de una empresa con la funcionalidad *Firmar*,
@@ -1718,7 +1727,7 @@ Característica: Firma de operaciones
 |---|---|
 | Prioridad | Alta (Must) |
 | Estimación | 13 SP |
-| Dependencias | HU-04, HU-09, HU-12 (sim-core-cuentas) |
+| Dependencias | HU-04, HU-09, HU-12a (sim-core-cuentas) |
 | Reglas | RN-07, RN-14, RN-16 a RN-19 |
 
 **Como** usuario de una empresa con la funcionalidad *Liberar* (delegado o apoderado),
@@ -1860,7 +1869,7 @@ Característica: Liberación de operaciones
 
    | Campo | Control | Validaciones |
    |---|---|---|
-   | Cuenta cargo | `mat-select` con número enmascarado y saldo | requerido |
+   | Cuenta cargo | `mat-select` con número enmascarado (sin saldo: solo se muestra al liberar) | requerido |
    | RUT beneficiario | input con máscara `RutPipe` | requerido, `rutValidator` (módulo 11) |
    | Nombre beneficiario | input | requerido, 2–120 caracteres |
    | Banco abono | `mat-select` (solo LBTR) | requerido |
@@ -1959,4 +1968,17 @@ Característica: Liberación de operaciones
 
 > Documenta 3 de las Pull Requests realizadas durante la ejecución del proyecto
 
-**Pendiente para etapa de desarrollo**
+Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (flujo SDD de la skill `implementar-hu`: spec aprobada → código y tests → revisión adversarial → PR). Marco revisa y hace el merge.
+
+**Pull Request 1 · [#16](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/16) · HU-01: login con RUT y contraseña, sesión y menú perfilado (+HU-02 mínima)**
+
+- **Qué incluye:** ms-usuarios (`POST /usuarios/autenticar` con bcrypt y `GET /usuarios/{id}/empresas`), la librería común `tav-comun` (JWT interno, errores RFC 7807, correlation-id; ADR-0003), el login del BFF con cookie `TAV_SESSION` (15 min deslizantes, tope de 8 h), y en el frontend el login, los guards, los interceptores y el menú según las funcionalidades. Primera prueba E2E con Playwright.
+- **Revisión:** el agente `revisor-adversarial` encontró, entre otros, el token de servicio aceptado en rutas no previstas (se pasó a *fail-closed*), un 401 de configuración que se mostraba como "clave incorrecta" (ahora 503) y la falta de correlation-id en los logs. Todo se corrigió antes del merge.
+- **Merge:** 2026-12-13, en `feature/entrega-2-marco-bello`.
+
+**Pull Request 2 · [#17](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/17) · HU-11: catálogos de feriados y bancos**
+
+- **Qué incluye:** ms-feriados (feriados 2026–2027, regla de día hábil, caché Caffeine), ms-bancos (habilitación por servicio LBTR/TEF), y en el BFF `GET /api/v1/catalogos/feriados` y `/bancos`.
+- **Decisiones de Marco:** el 31-12 como feriado bancario, dos marcas por banco (vigente y habilitado por servicio), calendario solo hasta 2027 y, al revisar el PR, el 17 de septiembre como feriado adicional.
+- **Revisión:** 11 hallazgos; entre ellos, el BFF reenviaba campos internos del servicio (`instance`), el rango por defecto de feriados se cacheaba aunque depende del día, y el conversor de enums de Spring aceptaba `" LBTR "`.
+- **Merge:** 2026-12-14, en `feature/entrega-2-marco-bello`.
