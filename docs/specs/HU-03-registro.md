@@ -269,3 +269,9 @@ Request (readme §4, `RegistroOperacionRequest`):
 - El nombre del beneficiario se guarda tal cual, sin espacios al inicio ni al final.
 - La cuenta abono solo se valida como 1 a 20 dígitos (§4); no hay reglas por banco.
 - Elena entra con **Comercial Pacífico** como empresa activa (HU-02 mínima: la primera por razón social).
+
+**Ajustes tras la revisión adversarial:**
+- Nombre y glosa con caracteres de control (`\p{Cc}`: NUL, tabulador, saltos de línea) → 400 `VALOR_INVALIDO`, validado en el frontend, el BFF y el servicio. La glosa es un campo de una línea.
+- Plazo total del registro en ms-operaciones: 5 s (`tav.registro.presupuesto`). Si se supera, 503 `SERVICIO_NO_DISPONIBLE` y no se persiste nada. La BD tiene `statement_timeout` de 2 s y el pool espera conexión 2 s.
+- El BFF normaliza los montos JSON equivalentes a entero (`120000000.0`, `1e3`), porque JSON no distingue entre esas formas.
+- Tras un 422 `CORTE_HORARIO`, el frontend recarga el calendario (nueva `fechaMinimaCurse`) y marca el campo fecha.

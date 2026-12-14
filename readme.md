@@ -499,7 +499,7 @@ flowchart TB
 | **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, selección de empresa, menú perfilado, registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
 | **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
 | **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
-| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient`, Resilience4j (timeouts), ShedLock | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
+| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s) y un plazo total de 5 s por registro, ShedLock | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
 | **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados (legales o bancario, el 31-12) y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
 | **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una, con dos niveles de habilitación: el banco (`vigente`) y cada servicio (`habilitado`). | `banco`, `banco_servicio` |
 | **sim-firmas-poderes** | Spring Boot 3.5, Java 25, Flyway | Simula el sistema Firmas, Sociedades y Poderes: grupos de apoderados por cuenta y evaluación *sin estado* de una firma con las firmas previas. | `grupo_poder`, `grupo_miembro` |
@@ -730,7 +730,7 @@ flowchart LR
 | **Comunicación interna** | El BFF propaga un **JWT interno** (HS256, `iss=tav-bff`, `aud=tav-servicios`, 60 s) con `usuarioId`, `rut`, `empresaId`, `empresaRut` (RUT de la empresa activa), `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido, mediante la librería común `tav-comun` (ADR-0003); la única excepción es `/actuator/health`. Para `autenticar`, que aún no tiene usuario, se usa un token de servicio (`sub=bff`), que es *fail-closed*: solo lo aceptan las rutas que el servicio declara en `tav.seguridad.jwt-interno.rutas-token-servicio`. Además se rechazan los tokens con una vigencia mayor a 60 s + 5 s. El secreto es distinto del de la sesión. |
 | **Aislamiento de red** | Solo nginx se expone al host. Los servicios y la base de datos no son accesibles desde fuera de la red Docker. |
 | **Mínimo privilegio en BD** | Un usuario de PostgreSQL por servicio, con permisos solo sobre su schema. |
-| **Validación de entradas** | `zod` en el BFF, Bean Validation y *value objects* (`Rut`, `Monto`, `FechaCurse`) en el dominio. Consultas parametrizadas con JPA. |
+| **Validación de entradas** | `zod` en el BFF, validación explícita en el servicio (`ValidadorRegistro`, que también rechaza caracteres de control con `VALOR_INVALIDO`) y *value objects* (`Rut`, `Monto`, `FechaCurse`) en el dominio. Consultas parametrizadas con JPA. |
 | **Integridad y concurrencia** | Bloqueo optimista (`version`) sobre la operación para evitar dobles firmas o liberaciones concurrentes. Cargos idempotentes por `idOperacion`. |
 | **Auditoría** | `historial_estado` guarda cada transición con usuario, fecha y detalle. Logs estructurados con *correlation-id*: el BFF lo guarda en un `AsyncLocalStorage` y lo propaga como `X-Correlation-Id` a cada microservicio. |
 | **Datos sensibles** | Sin contraseñas, TOTP ni JWT en los logs. Números de cuenta enmascarados (`****3344`). |
@@ -1161,6 +1161,9 @@ paths:
         igual a la cargo (422); día hábil (ms-feriados, 400); banco LBTR (ms-bancos, 422); cuenta de la empresa
         (sim-core-cuentas, 422). La empresa y el usuario salen de la sesión: cualquier otro campo del body se
         ignora. No hay control de duplicados. Sin cabecera Location hasta que exista el GET de la operación (HU-06).
+        El monto debe ser un número entero; el BFF normaliza las formas JSON equivalentes (120000000.0, 1e3) a
+        entero antes de reenviarlo. Nombre y glosa con caracteres de control dan VALOR_INVALIDO. Si el registro
+        supera el plazo total de 5 s (dependencias lentas), responde 503 SERVICIO_NO_DISPONIBLE.
       operationId: registrarOperacion
       requestBody:
         required: true
@@ -1949,7 +1952,7 @@ Característica: Liberación de operaciones
 **Implementado en HU-03.** El E2E (`frontend/e2e/registro.spec.ts`) termina en el mensaje de éxito: la consulta de la operación es de HU-06. La fecha se escribe o elige como `dd-mm-aaaa` y se envía como `yyyy-MM-dd`, sin desfase por la zona del navegador.
 
 **Tests**
-- **Unitarios:** `rutValidator` (válidos, inválidos, DV `K`/`k`, con y sin puntos), `diaHabilValidator` y `RutPipe`.
+- **Unitarios:** `rutValidator` (válidos, inválidos, DV `K`/`k`, con y sin puntos), `fechaHabilValidator` y `RutPipe`.
 - **Componente** con Angular Testing Library: envío feliz, error 400 mapeado a un campo y botón deshabilitado.
 - **E2E** Playwright: Ana registra una operación y la ve en la consulta.
 
