@@ -499,7 +499,7 @@ flowchart TB
 | **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, selección de empresa, menú perfilado, registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
 | **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
 | **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
-| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s) y un plazo total de 5 s por registro, ShedLock | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
+| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s) y un plazo total de 3 s por registro (más un `statement_timeout` de 1 s en su transacción), ShedLock | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
 | **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados (legales o bancario, el 31-12) y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
 | **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una, con dos niveles de habilitación: el banco (`vigente`) y cada servicio (`habilitado`). | `banco`, `banco_servicio` |
 | **sim-firmas-poderes** | Spring Boot 3.5, Java 25, Flyway | Simula el sistema Firmas, Sociedades y Poderes: grupos de apoderados por cuenta y evaluación *sin estado* de una firma con las firmas previas. | `grupo_poder`, `grupo_miembro` |
@@ -1163,7 +1163,8 @@ paths:
         ignora. No hay control de duplicados. Sin cabecera Location hasta que exista el GET de la operación (HU-06).
         El monto debe ser un número entero; el BFF normaliza las formas JSON equivalentes (120000000.0, 1e3) a
         entero antes de reenviarlo. Nombre y glosa con caracteres de control dan VALOR_INVALIDO. Si el registro
-        supera el plazo total de 5 s (dependencias lentas), responde 503 SERVICIO_NO_DISPONIBLE.
+        supera el plazo total de 3 s (dependencias lentas) o la base no responde a tiempo, responde 503
+        SERVICIO_NO_DISPONIBLE sin crear la operación.
       operationId: registrarOperacion
       requestBody:
         required: true
@@ -1954,7 +1955,7 @@ Característica: Liberación de operaciones
 **Tests**
 - **Unitarios:** `rutValidator` (válidos, inválidos, DV `K`/`k`, con y sin puntos), `fechaHabilValidator` y `RutPipe`.
 - **Componente** con Angular Testing Library: envío feliz, error 400 mapeado a un campo y botón deshabilitado.
-- **E2E** Playwright: Ana registra una operación y la ve en la consulta.
+- **E2E** Playwright: Ana registra una operación y ve el mensaje de éxito con el número (la consulta llega con HU-06).
 
 **Definition of Done:** revisión de código, lint sin errores, tests en verde en CI y captura de la pantalla incorporada a la sección 1.3.
 

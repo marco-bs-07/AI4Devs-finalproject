@@ -8,11 +8,9 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/tav}
     username: ${DB_USER:operaciones}
     password: ${DB_PASSWORD:}
-    # El registro tiene un plazo total (tav.registro.presupuesto): sin conexión en 2 s se responde 503
+    # Sin conexión en 2 s → CannotCreateTransactionException → 503 SERVICIO_NO_DISPONIBLE
     hikari:
       connection-timeout: 2000
-      # Tope por sentencia (también los INSERT del flush), parte del plazo total del registro
-      connection-init-sql: "SET statement_timeout = '2s'"
   jpa:
     open-in-view: false
     hibernate:
@@ -45,9 +43,12 @@ springdoc:
 
 tav:
   registro:
-    # Plazo entre el inicio del registro y el guardado. Peor caso: 5 s + 2 s (conexión) + 2 s (sentencias) < 10 s,
-    # el timeout del BFF (TIMEOUT_OPERACIONES_MS). Pasado el plazo no se guarda: 503 sin operación creada.
-    presupuesto: 5s
+    # Plazo entre el inicio del registro y el guardado. Pasado el plazo no se guarda: 503 sin operación creada.
+    # Peor caso hasta el commit: 3 s (plazo) + 2 s (conexión) + 3 x 1 s (SET LOCAL y dos INSERT) = 8 s, menos que
+    # los 10 s del BFF (TIMEOUT_OPERACIONES_MS). Un timeout de sentencia hace rollback y responde 503.
+    presupuesto: 3s
+    # statement_timeout por sentencia, solo en la transacción del registro (SET LOCAL)
+    timeout-sentencia: 1s
   # Servicios que consulta el registro (HU-03). Timeouts: connect 1 s, read 2 s (readme §2.1).
   servicios:
     timeout-conexion: 1s

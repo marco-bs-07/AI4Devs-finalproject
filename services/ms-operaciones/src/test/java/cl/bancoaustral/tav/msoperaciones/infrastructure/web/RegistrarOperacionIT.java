@@ -189,6 +189,20 @@ class RegistrarOperacionIT extends BaseOperacionesIT {
     }
 
     @Test
+    void siLaBaseNoRespondeATiempoEs503YNoQuedaOperacion() throws Exception {
+        // Otra conexión bloquea la tabla: el INSERT espera y lo cancela el statement_timeout (1 s) del registro
+        try (var bloqueo = java.sql.DriverManager.getConnection(POSTGRES.getJdbcUrl(), "operaciones", CLAVE)) {
+            bloqueo.setAutoCommit(false);
+            bloqueo.createStatement().execute("lock table operaciones.operacion in access exclusive mode");
+            var r = registrar(feliz(), token(ana()));
+            assertThat(r.getStatusCode().value()).isEqualTo(503);
+            assertThat(leer(r).path("codigo").asText()).isEqualTo("SERVICIO_NO_DISPONIBLE");
+            bloqueo.rollback();
+        }
+        assertThat(operaciones()).isZero();
+    }
+
+    @Test
     void glosaVaciaSeGuardaComoNula() throws Exception {
         var r = registrar(cuerpo(con("glosa", "\"  \"")), token(ana()));
         assertThat(r.getStatusCode().value()).isEqualTo(201);

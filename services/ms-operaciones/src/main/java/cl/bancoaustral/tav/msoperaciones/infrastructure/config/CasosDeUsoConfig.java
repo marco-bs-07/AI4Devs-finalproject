@@ -18,7 +18,7 @@ public class CasosDeUsoConfig {
     @Bean
     RegistrarOperacionUseCase registrarOperacionUseCase(CalendarioPort calendario, BancosPort bancos,
             CuentasPort cuentas, OperacionRepositoryPort operaciones, Clock reloj,
-            @Value("${tav.registro.presupuesto:5s}") Duration presupuesto) {
+            @Value("${tav.registro.presupuesto:3s}") Duration presupuesto) {
         return new RegistrarOperacionUseCase(calendario, bancos, cuentas, operaciones, reloj, presupuesto);
     }
 }

@@ -44,7 +44,7 @@ import org.testcontainers.utility.MountableFile;
 public abstract class BaseOperacionesIT {
 
     protected static final String SECRETO = "secreto-jwt-interno-solo-para-tests-32b";
-    static final String CLAVE = "clave-solo-test";
+    protected static final String CLAVE = "clave-solo-test";
     public static final LocalDateTime AHORA = LocalDateTime.of(2026, 12, 14, 10, 15, 30);
 
     public static final UUID ANA = UUID.fromString("a0000000-0000-4000-8000-000000000001");
@@ -53,7 +53,7 @@ public abstract class BaseOperacionesIT {
     public static final UUID LOS_ROBLES = UUID.fromString("e0000000-0000-4000-8000-000000000001");
     public static final UUID PACIFICO = UUID.fromString("e0000000-0000-4000-8000-000000000002");
 
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17.12-alpine")
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17.12-alpine")
             .withCopyFileToContainer(MountableFile.forHostPath("../../db/init/01-schemas.sh", 0755),
                     "/docker-entrypoint-initdb.d/01-schemas.sh")
             .withEnv(Map.of("DB_PASSWORD_USUARIOS", CLAVE, "DB_PASSWORD_OPERACIONES", CLAVE,

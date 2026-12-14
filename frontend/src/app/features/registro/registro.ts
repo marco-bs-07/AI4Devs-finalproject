@@ -52,7 +52,8 @@ type EstadoCatalogos =
 const CONTROL = /\p{Cc}/u;
 
 function sinControlValidator(control: AbstractControl): ValidationErrors | null {
-  return CONTROL.test((control.value as string | null) ?? '') ? { control: true } : null;
+  // Tras trim, igual que el BFF y el servicio: un tabulador o salto al final se recorta, no se rechaza
+  return CONTROL.test((control.value as string | null)?.trim() ?? '') ? { control: true } : null;
 }
 
 /** Nombre: sin espacios al inicio/fin, 2 a 120 caracteres; solo espacios cuenta como vacío. */

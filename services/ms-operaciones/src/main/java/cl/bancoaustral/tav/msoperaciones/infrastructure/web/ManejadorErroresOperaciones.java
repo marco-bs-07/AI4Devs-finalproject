@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -49,8 +50,9 @@ public class ManejadorErroresOperaciones {
                 ex.getMessage()));
     }
 
-    @ExceptionHandler(ServicioNoDisponibleException.class)
-    public ResponseEntity<ProblemDetail> servicio(ServicioNoDisponibleException ex) {
+    /** Una dependencia remota o la base de datos (sin conexión en el plazo del pool) no respondió. */
+    @ExceptionHandler({ServicioNoDisponibleException.class, CannotCreateTransactionException.class})
+    public ResponseEntity<ProblemDetail> servicio(RuntimeException ex) {
         return responder(new ErrorApi(HttpStatus.SERVICE_UNAVAILABLE, "SERVICIO_NO_DISPONIBLE",
                 "Servicio no disponible", "Intente nuevamente en unos minutos"));
     }
