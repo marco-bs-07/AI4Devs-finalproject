@@ -67,7 +67,7 @@ public abstract class BasePostgresIT {
 
     protected static ContextoUsuario ana() {
         return new ContextoUsuario(UUID.fromString("a0000000-0000-4000-8000-000000000001"), "12345678-5",
-                UUID.fromString("e0000000-0000-4000-8000-000000000001"), "DELEGADO", Set.of("REGISTRAR", "LIBERAR"));
+                UUID.fromString("e0000000-0000-4000-8000-000000000001"), "76123456-0", "DELEGADO", Set.of("REGISTRAR", "LIBERAR"));
     }
 
     protected String tokenDeUsuario() {

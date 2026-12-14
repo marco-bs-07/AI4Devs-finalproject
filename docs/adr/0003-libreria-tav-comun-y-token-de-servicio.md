@@ -28,3 +28,9 @@ Librería JWT: `com.nimbusds:nimbus-jose-jwt` (Java) y `jsonwebtoken` (BFF).
 - La regla de autenticación interna y el formato de errores son uniformes desde el primer servicio. Un servicio nuevo solo agrega la dependencia.
 - La spec de HU-01 la llamaba `tav-seguridad-interna`. Se renombró a `tav-comun` porque también contiene el manejo de errores.
 - Se actualizan el readme §2.3 y §2.5 y `services/CLAUDE.md`.
+
+## Actualización (2026-12-13, HU-03): claim `empresaRut`
+- El JWT de usuario agrega el claim opcional **`empresaRut`**: el RUT de la empresa activa, sin puntos y con guion (`76123456-0`). El BFF lo toma de la sesión (`empresaActiva.rut`).
+- `ContextoUsuario` pasa a ser `{usuarioId, rut, empresaId, empresaRut, tipo, funcionalidades}` y agrega `tieneEmpresaActiva()` (id **y** RUT presentes).
+- **Motivo:** ms-operaciones necesita el RUT de la empresa para validar RN-02 (la cuenta de cargo pertenece a la empresa, consultando al core por `rutTitular`) y para guardar `rut_empresa`. Se descartó que ms-operaciones consulte a ms-usuarios en cada registro: agrega una llamada síncrona y un acoplamiento nuevo por un dato que el BFF ya tiene en la sesión firmada.
+- El claim viaja firmado por el BFF, igual que `empresaId`; el servicio no confía en ningún RUT de empresa que llegue en el body.

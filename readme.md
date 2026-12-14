@@ -727,7 +727,7 @@ flowchart LR
 | **CSRF** | `SameSite=Strict` en la cookie de sesión. El token *double-submit* (`X-XSRF-TOKEN`) queda fuera por el recorte de ADR-0001. |
 | **Segundo factor** | TOTP RFC 6238 (6 dígitos, 30 s, ventana ±1), exigido solo para firmar. La semilla se guarda cifrada con AES-256-GCM. **Antirreplay:** se guarda el último paso usado y un código no se acepta dos veces. Bloqueo tras 5 códigos inválidos. |
 | **Autorización por capas** | El BFF valida la funcionalidad de la empresa activa y `ms-operaciones` la **vuelve a validar** con el contexto del JWT interno. Firmar exige además ser APODERADO en la empresa. Nunca se confía en el frontend. |
-| **Comunicación interna** | El BFF propaga un **JWT interno** (HS256, `iss=tav-bff`, `aud=tav-servicios`, 60 s) con `usuarioId`, `rut`, `empresaId`, `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido, mediante la librería común `tav-comun` (ADR-0003); la única excepción es `/actuator/health`. Para `autenticar`, que aún no tiene usuario, se usa un token de servicio (`sub=bff`), que es *fail-closed*: solo lo aceptan las rutas que el servicio declara en `tav.seguridad.jwt-interno.rutas-token-servicio`. Además se rechazan los tokens con una vigencia mayor a 60 s + 5 s. El secreto es distinto del de la sesión. |
+| **Comunicación interna** | El BFF propaga un **JWT interno** (HS256, `iss=tav-bff`, `aud=tav-servicios`, 60 s) con `usuarioId`, `rut`, `empresaId`, `empresaRut` (RUT de la empresa activa), `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido, mediante la librería común `tav-comun` (ADR-0003); la única excepción es `/actuator/health`. Para `autenticar`, que aún no tiene usuario, se usa un token de servicio (`sub=bff`), que es *fail-closed*: solo lo aceptan las rutas que el servicio declara en `tav.seguridad.jwt-interno.rutas-token-servicio`. Además se rechazan los tokens con una vigencia mayor a 60 s + 5 s. El secreto es distinto del de la sesión. |
 | **Aislamiento de red** | Solo nginx se expone al host. Los servicios y la base de datos no son accesibles desde fuera de la red Docker. |
 | **Mínimo privilegio en BD** | Un usuario de PostgreSQL por servicio, con permisos solo sobre su schema. |
 | **Validación de entradas** | `zod` en el BFF, Bean Validation y *value objects* (`Rut`, `Monto`, `FechaCurse`) en el dominio. Consultas parametrizadas con JPA. |
@@ -1824,7 +1824,7 @@ Característica: Liberación de operaciones
 **Alcance**
 1. **Controlador** `FirmaController` (`infrastructure/web`):
    - DTO `LoteFirmaRequest` con `operacionIds` (`@Size(min=1,max=10)`, sin duplicados).
-   - Lee el contexto del JWT interno (`usuarioId`, `rut`, `empresaId`, `tipo`, `funcionalidades`).
+   - Lee el contexto del JWT interno (`usuarioId`, `rut`, `empresaId`, `empresaRut`, `tipo`, `funcionalidades`).
 2. **Autorización:** `FIRMAR ∈ funcionalidades` y `tipo == APODERADO`. Si no se cumple, 403 `SIN_FUNCIONALIDAD`.
 3. **Caso de uso** `FirmarLoteUseCase` (`application`). Para cada ID, en **transacción propia** (`TransactionTemplate` con `REQUIRES_NEW`):
    1. Cargar la operación por `id` y `empresaId`. Si no existe → `OPERACION_NO_ENCONTRADA`.

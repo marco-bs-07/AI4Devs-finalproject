@@ -135,6 +135,7 @@ describe('GET /api/v1/catalogos/feriados', () => {
         usuarioId: ANA.id,
         rut: ANA.rut,
         empresaId: LOS_ROBLES_ANA.empresaId,
+        empresaRut: LOS_ROBLES_ANA.rut,
         tipo: 'DELEGADO',
         funcionalidades: LOS_ROBLES_ANA.funcionalidades,
       },

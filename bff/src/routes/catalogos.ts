@@ -17,6 +17,7 @@ export const contextoDe = (s: DatosSesion): ContextoInterno => ({
   usuarioId: s.usuario.id,
   rut: s.usuario.rut,
   empresaId: s.empresaActiva.id,
+  empresaRut: s.empresaActiva.rut,
   tipo: s.empresaActiva.tipo,
   funcionalidades: s.empresaActiva.funcionalidades,
 });

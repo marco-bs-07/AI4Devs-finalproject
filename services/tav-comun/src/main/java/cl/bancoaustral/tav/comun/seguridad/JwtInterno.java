@@ -99,6 +99,7 @@ public final class JwtInterno {
                     UUID.fromString(sujeto),
                     rut,
                     empresa == null ? null : UUID.fromString(empresa),
+                    claims.getStringClaim("empresaRut"),
                     claims.getStringClaim("tipo"),
                     funcionalidades == null ? null : new HashSet<>(funcionalidades));
         } catch (ParseException | IllegalArgumentException e) {
@@ -113,6 +114,9 @@ public final class JwtInterno {
                 .claim("funcionalidades", List.copyOf(contexto.funcionalidades()));
         if (contexto.empresaId() != null) {
             claims.claim("empresaId", contexto.empresaId().toString());
+        }
+        if (contexto.empresaRut() != null) {
+            claims.claim("empresaRut", contexto.empresaRut());
         }
         if (contexto.tipo() != null) {
             claims.claim("tipo", contexto.tipo());
