@@ -35,6 +35,14 @@ describe('Layout', () => {
     expect(opcionesMenu()).toEqual(['Registrar', 'Liberar', 'Consultar']);
   });
 
+  it('Bruno (apoderado: FIRMAR y CONSULTAR) no ve Registrar (HU-03)', async () => {
+    await renderizar(
+      sesionDe('Bruno Apoderado', 'Inversiones Los Robles SpA', ['FIRMAR', 'CONSULTAR']),
+    );
+
+    expect(opcionesMenu()).toEqual(['Firmar', 'Consultar']);
+  });
+
   it('Elena entra con Comercial Pacífico como delegada (Registrar y Consultar)', async () => {
     await renderizar(
       sesionDe('Elena Apoderada', 'Comercial Pacífico Ltda.', ['REGISTRAR', 'CONSULTAR']),

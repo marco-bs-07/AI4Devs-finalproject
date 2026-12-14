@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { funcionalidadGuard, invitadoGuard, sesionGuard } from './guards';
-import { SESION_ANA } from './sesion.fixtures';
+import { SESION_ANA, sesionDe } from './sesion.fixtures';
 import type { Sesion } from './sesion.model';
 import { SesionService } from './sesion.service';
 
@@ -56,6 +56,14 @@ describe('guards', () => {
 
   it('sin la funcionalidad (Ana no firma) lleva al inicio', async () => {
     expect(await navegarCon(SESION_ANA, '/firma')).toBe('/');
+  });
+
+  it('Bruno, sin REGISTRAR, al ir a /registro vuelve al inicio (HU-03)', async () => {
+    const bruno = sesionDe('Bruno Apoderado', 'Inversiones Los Robles SpA', [
+      'FIRMAR',
+      'CONSULTAR',
+    ]);
+    expect(await navegarCon(bruno, '/registro')).toBe('/');
   });
 
   it('con la funcionalidad deja pasar', async () => {

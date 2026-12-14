@@ -1,0 +1,55 @@
+.registro {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 16px;
+}
+
+form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+
+mat-form-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.ancho-completo,
+.mensaje-global {
+  grid-column: 1 / -1;
+}
+
+.acciones {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.error {
+  color: var(--mat-sys-error, #b3261e);
+}
+
+.estado {
+  margin: 8px 0 16px;
+}
+
+/* Desde 360 px: una columna y sin scroll horizontal (TAV-FE-03) */
+@media (max-width: 600px) {
+  .registro {
+    padding: 8px;
+  }
+
+  form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .acciones button {
+    width: 100%;
+  }
+}

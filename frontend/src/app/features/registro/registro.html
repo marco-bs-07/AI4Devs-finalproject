@@ -1,0 +1,168 @@
+<section class="registro">
+  <h1>Registrar transferencia</h1>
+
+  @switch (catalogos().estado) {
+    @case ('cargando') {
+      <mat-progress-bar mode="indeterminate" aria-label="Cargando catálogos" />
+      <p class="estado" role="status">Cargando cuentas, bancos y calendario…</p>
+    }
+    @case ('error') {
+      <p class="error" role="alert">
+        No fue posible cargar los datos del formulario. Recargue la página para intentarlo de nuevo.
+      </p>
+    }
+  }
+
+  <form [formGroup]="form" (ngSubmit)="registrar()" novalidate>
+    <mat-form-field appearance="outline">
+      <mat-label>Cuenta cargo</mat-label>
+      <mat-select formControlName="cuentaCargo">
+        @for (cuenta of cuentas(); track cuenta.numero) {
+          <mat-option [value]="cuenta.numero"
+            >{{ cuenta.numero | cuenta }} · {{ cuenta.moneda }}</mat-option
+          >
+        }
+      </mat-select>
+      @if (form.controls.cuentaCargo.getError('servidor'); as m) {
+        <mat-error>{{ m }}</mat-error>
+      } @else if (form.controls.cuentaCargo.hasError('required')) {
+        <mat-error>{{ mensajes['OBLIGATORIO'] }}</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>RUT beneficiario</mat-label>
+      <input
+        matInput
+        formControlName="rutBeneficiario"
+        placeholder="76.543.210-3"
+        autocomplete="off"
+        (blur)="formatearRut()"
+      />
+      @if (form.controls.rutBeneficiario.getError('servidor'); as m) {
+        <mat-error>{{ m }}</mat-error>
+      } @else if (form.controls.rutBeneficiario.hasError('rut')) {
+        <mat-error>RUT inválido</mat-error>
+      } @else if (form.controls.rutBeneficiario.hasError('required')) {
+        <mat-error>{{ mensajes['OBLIGATORIO'] }}</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Nombre beneficiario</mat-label>
+      <input matInput formControlName="nombreBeneficiario" maxlength="120" autocomplete="off" />
+      @if (form.controls.nombreBeneficiario.getError('servidor'); as m) {
+        <mat-error>{{ m }}</mat-error>
+      } @else if (form.controls.nombreBeneficiario.hasError('largo')) {
+        <mat-error>Debe tener entre 2 y 120 caracteres</mat-error>
+      } @else if (form.controls.nombreBeneficiario.hasError('required')) {
+        <mat-error>{{ mensajes['OBLIGATORIO'] }}</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Banco abono</mat-label>
+      <mat-select formControlName="bancoAbonoCodigo">
+        @for (banco of bancos(); track banco.codigo) {
+          <mat-option [value]="banco.codigo">{{ banco.nombre }}</mat-option>
+        }
+      </mat-select>
+      @if (form.controls.bancoAbonoCodigo.getError('servidor'); as m) {
+        <mat-error>{{ m }}</mat-error>
+      } @else if (form.controls.bancoAbonoCodigo.hasError('required')) {
+        <mat-error>{{ mensajes['OBLIGATORIO'] }}</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Cuenta abono</mat-label>
+      <input
+        matInput
+        formControlName="cuentaAbono"
+        inputmode="numeric"
+        maxlength="20"
+        autocomplete="off"
+      />
+      @if (form.controls.cuentaAbono.getError('servidor'); as m) {
+        <mat-error>{{ m }}</mat-error>
+      } @else if (form.controls.cuentaAbono.hasError('pattern')) {
+        <mat-error>Solo dígitos (máximo 20)</mat-error>
+      } @else if (form.controls.cuentaAbono.hasError('required')) {
+        <mat-error>{{ mensajes['OBLIGATORIO'] }}</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Monto</mat-label>
+      <span matTextPrefix>$&nbsp;</span>
+      <input matInput appMonto formControlName="monto" />
+      @if (form.controls.monto.getError('servidor'); as m) {
+        <mat-error>{{ m }}</mat-error>
+      } @else if (form.controls.monto.hasError('montoMinimo')) {
+        <mat-error>El monto mínimo es $1</mat-error>
+      } @else if (form.controls.monto.hasError('montoMaximo')) {
+        <mat-error>El monto supera el máximo permitido</mat-error>
+      } @else if (form.controls.monto.hasError('required')) {
+        <mat-error>{{ mensajes['OBLIGATORIO'] }}</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Fecha de curse</mat-label>
+      <input
+        matInput
+        formControlName="fechaCurse"
+        [matDatepicker]="selector"
+        [matDatepickerFilter]="filtroFecha"
+        [min]="fechaMinima()"
+        [max]="fechaMaxima()"
+        placeholder="dd-mm-aaaa"
+        autocomplete="off"
+      />
+      <mat-datepicker-toggle matIconSuffix [for]="selector" />
+      <mat-datepicker #selector />
+      @if (form.controls.fechaCurse.getError('servidor'); as m) {
+        <mat-error>{{ m }}</mat-error>
+      } @else if (
+        form.controls.fechaCurse.hasError('fechaHabil') ||
+        form.controls.fechaCurse.hasError('matDatepickerFilter') ||
+        form.controls.fechaCurse.hasError('matDatepickerMin') ||
+        form.controls.fechaCurse.hasError('matDatepickerMax')
+      ) {
+        <mat-error>Debe seleccionar una fecha hábil</mat-error>
+      } @else if (
+        form.controls.fechaCurse.hasError('fechaInvalida') ||
+        form.controls.fechaCurse.hasError('matDatepickerParse')
+      ) {
+        <mat-error>Fecha inválida (dd-mm-aaaa)</mat-error>
+      } @else if (form.controls.fechaCurse.hasError('required')) {
+        <mat-error>{{ mensajes['OBLIGATORIO'] }}</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" class="ancho-completo">
+      <mat-label>Glosa (opcional)</mat-label>
+      <textarea matInput formControlName="glosa" maxlength="100" rows="2"></textarea>
+      <mat-hint align="end">{{ form.controls.glosa.value.length }}/100</mat-hint>
+      @if (form.controls.glosa.getError('servidor'); as m) {
+        <mat-error>{{ m }}</mat-error>
+      }
+    </mat-form-field>
+
+    <div class="mensaje-global" aria-live="assertive" role="alert">
+      @if (errorGlobal(); as mensaje) {
+        <p class="error">{{ mensaje }}</p>
+      }
+    </div>
+
+    <div class="acciones ancho-completo">
+      <button
+        mat-flat-button
+        type="submit"
+        [disabled]="form.invalid || enviando() || catalogos().estado !== 'listo'"
+      >
+        Registrar
+      </button>
+    </div>
+  </form>
+</section>
