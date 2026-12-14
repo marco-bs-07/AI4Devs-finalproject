@@ -3,6 +3,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import pino, { type Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
+import type { CatalogosClient } from './clients/catalogosClient';
 import type { VerificarServicio } from './clients/saludClient';
 import type { UsuariosClient } from './clients/usuariosClient';
 import type { Reloj } from './domain/reloj';
@@ -10,6 +11,7 @@ import { correlationId } from './middlewares/correlationId';
 import { manejadorErrores, noEncontrado } from './middlewares/errores';
 import { cargarSesion, requiereSesion } from './middlewares/sesion';
 import { rutasAuth } from './routes/auth';
+import { rutasCatalogos } from './routes/catalogos';
 import { rutasSalud } from './routes/salud';
 import { rutasSesion } from './routes/sesion';
 import type { GestorSesion } from './seguridad/gestorSesion';
@@ -18,6 +20,7 @@ export interface Dependencias {
   servicios: Record<string, string>;
   verificarServicio: VerificarServicio;
   usuarios: UsuariosClient;
+  catalogos: CatalogosClient;
   gestorSesion: GestorSesion;
   reloj: Reloj;
   log?: Logger;
@@ -51,6 +54,7 @@ export function crearApp(deps: Dependencias): Express {
 
   app.use('/api/v1/auth', rutasAuth(deps.usuarios, deps.gestorSesion, deps.reloj));
   app.use('/api/v1/sesion', sesion, rutasSesion());
+  app.use('/api/v1/catalogos', sesion, rutasCatalogos(deps.catalogos, deps.reloj));
   app.use('/api/v1/salud', rutasSalud(deps.servicios, deps.verificarServicio, sesion));
 
   app.use(noEncontrado);

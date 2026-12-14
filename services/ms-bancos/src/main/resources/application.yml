@@ -23,6 +23,11 @@ spring:
     locations: classpath:db/migration
   jackson:
     time-zone: America/Santiago
+  cache:
+    type: caffeine
+    # Catálogo estable (solo cambia con una migración o la semilla): 1 h.
+    caffeine:
+      spec: maximumSize=100,expireAfterWrite=1h
 
 management:
   endpoints:

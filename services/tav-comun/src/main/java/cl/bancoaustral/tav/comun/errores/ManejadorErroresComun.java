@@ -13,6 +13,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -41,8 +42,21 @@ public class ManejadorErroresComun {
         return responder(Problemas.desde(ErrorApi.solicitudInvalida(errores)));
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
-            HttpMediaTypeNotSupportedException.class})
+    /** Parámetro de query obligatorio ausente o vacío → {campo, OBLIGATORIO} (antes caía en 500). */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ProblemDetail> parametroAusente(MissingServletRequestParameterException ex) {
+        return responder(Problemas.desde(ErrorApi.solicitudInvalida(
+                List.of(new ErrorCampo(ex.getParameterName(), "OBLIGATORIO")))));
+    }
+
+    /** Parámetro o path variable con formato inválido (fecha, enum, número) → {campo, VALOR_INVALIDO}. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ProblemDetail> tipoInvalido(MethodArgumentTypeMismatchException ex) {
+        return responder(Problemas.desde(ErrorApi.solicitudInvalida(
+                List.of(new ErrorCampo(ex.getName(), "VALOR_INVALIDO")))));
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, HttpMediaTypeNotSupportedException.class})
     public ResponseEntity<ProblemDetail> malFormada(Exception ex) {
         return responder(Problemas.crear(HttpStatus.BAD_REQUEST, "SOLICITUD_INVALIDA", "Solicitud inválida",
                 "La solicitud está mal formada", List.of()));

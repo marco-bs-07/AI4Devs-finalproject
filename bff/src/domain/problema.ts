@@ -40,3 +40,14 @@ export function problema(
     ...(errores ? { errores } : {}),
   };
 }
+
+/**
+ * Rearma un problema recibido de un microservicio antes de reenviarlo al navegador: conserva status, codigo,
+ * title, detail y errores[], y descarta `instance` (ruta interna) y cualquier otro campo interno.
+ */
+export function problemaReenviable(cuerpo: Problema): Problema {
+  const errores = Array.isArray(cuerpo.errores)
+    ? cuerpo.errores.map(({ campo, codigo }) => ({ campo, codigo }))
+    : undefined;
+  return problema(cuerpo.status, cuerpo.codigo, cuerpo.title, cuerpo.detail, errores);
+}

@@ -1,4 +1,5 @@
 import { crearApp } from '../src/app';
+import type { CatalogosClient } from '../src/clients/catalogosClient';
 import type { VerificarServicio } from '../src/clients/saludClient';
 import type {
   EmpresaDeUsuario,
@@ -7,6 +8,7 @@ import type {
 } from '../src/clients/usuariosClient';
 import type { Reloj } from '../src/domain/reloj';
 import { crearGestorSesion } from '../src/seguridad/gestorSesion';
+import type { ContextoInterno } from '../src/seguridad/jwtInterno';
 
 export const SECRETO_SESION = 'secreto-de-sesion-solo-para-tests-32-bytes';
 export const SECRETO_INTERNO = 'secreto-interno-solo-para-tests-de-32-bytes';
@@ -66,6 +68,7 @@ export function usuariosFalso(
 export function crearAppDePrueba(
   opciones: {
     usuarios?: UsuariosClient;
+    catalogos?: CatalogosClient;
     verificar?: VerificarServicio;
     reloj?: Reloj;
     cookieSecure?: boolean;
@@ -76,6 +79,7 @@ export function crearAppDePrueba(
     servicios: { 'ms-usuarios': 'http://usuarios', 'ms-operaciones': 'http://operaciones' },
     verificarServicio: opciones.verificar ?? (async () => 'UP'),
     usuarios: opciones.usuarios ?? usuariosFalso().client,
+    catalogos: opciones.catalogos ?? catalogosFalso().client,
     gestorSesion: crearGestorSesion(SECRETO_SESION, reloj, opciones.cookieSecure ?? false),
     reloj,
   });
@@ -85,4 +89,41 @@ export function crearAppDePrueba(
 export function cookieSesion(setCookie: string[] | string | undefined): string | undefined {
   const lista = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
   return lista.find((c) => c.startsWith('TAV_SESSION='));
+}
+
+/** ms-feriados y ms-bancos falsos: registran las llamadas (con su contexto) y responden datos fijos. */
+export function catalogosFalso(opciones: { fallo?: Error } = {}) {
+  const llamadas: {
+    feriados: { contexto: ContextoInterno; desde: string; hasta: string }[];
+    bancos: { contexto: ContextoInterno; servicio: string }[];
+  } = { feriados: [], bancos: [] };
+  const client: CatalogosClient = {
+    async feriados(contexto, desde, hasta) {
+      llamadas.feriados.push({ contexto, desde, hasta });
+      if (opciones.fallo) throw opciones.fallo;
+      return [
+        { fecha: '2026-12-25', descripcion: 'Navidad', tipo: 'RELIGIOSO', irrenunciable: true },
+        {
+          fecha: '2026-12-31',
+          descripcion: 'Feriado bancario de fin de año',
+          tipo: 'BANCARIO',
+          irrenunciable: false,
+        },
+      ];
+    },
+    async bancos(contexto, servicio) {
+      llamadas.bancos.push({ contexto, servicio });
+      if (opciones.fallo) throw opciones.fallo;
+      return [
+        {
+          codigo: '101',
+          nombre: 'Banco Austral',
+          rut: '97101000-2',
+          vigente: true,
+          servicios: [{ servicio: 'LBTR', habilitado: true }],
+        },
+      ];
+    },
+  };
+  return { client, llamadas };
 }
