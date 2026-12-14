@@ -44,6 +44,13 @@ class OperacionTest {
     }
 
     @Test
+    void creadoEnSeTruncaAMicrosegundosComoEnLaBase() {
+        Clock conNanos = Clock.fixed(java.time.Instant.parse("2026-12-14T13:00:00.123456789Z"), CHILE);
+        var op = Operacion.registrar(datos(HOY, "102", "987654321"), conNanos);
+        assertThat(op.creadoEn()).isEqualTo(java.time.Instant.parse("2026-12-14T13:00:00.123456Z"));
+    }
+
+    @Test
     void elEventoDeRegistroVaDeNuloARegistradaConElUsuario() {
         var op = Operacion.registrar(datos(HOY, "102", "987654321"), a(10, 0, 0));
         var evento = op.eventoRegistro();

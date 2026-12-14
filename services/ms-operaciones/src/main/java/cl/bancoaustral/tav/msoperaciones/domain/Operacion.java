@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -42,7 +43,8 @@ public final class Operacion {
     public static Operacion registrar(DatosRegistro datos, Clock reloj) {
         validarCorteHorario(datos.fechaCurse(), ZonedDateTime.now(reloj));
         validarCuentaAbono(datos.cuentaCargo(), datos.bancoAbonoCodigo(), datos.cuentaAbono());
-        Instant ahora = reloj.instant();
+        // Microsegundos: la precisión de timestamptz, para que la respuesta coincida con lo guardado
+        Instant ahora = reloj.instant().truncatedTo(ChronoUnit.MICROS);
         return new Operacion(UUID.randomUUID(), null, datos, EstadoOperacion.REGISTRADA, EstadoCargo.SIN_CARGO, ahora,
                 ahora);
     }
