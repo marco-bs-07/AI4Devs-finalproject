@@ -34,7 +34,7 @@ function parametro(req: Request, nombre: string): { valor?: string; invalido: bo
 }
 
 /**
- * GET /api/v1/catalogos/feriados y /bancos (spec HU-11). El montaje exige sesión; no se exige una
+ * GET /api/v1/catalogos/feriados y /bancos (spec HU-11) y /cuentas (spec HU-12a). El montaje exige sesión; no se exige una
  * funcionalidad concreta (datos de referencia). Respuesta reducida a lo que usa la UI.
  */
 export function rutasCatalogos(catalogos: CatalogosClient, reloj: Reloj): Router {
@@ -92,6 +92,19 @@ export function rutasCatalogos(catalogos: CatalogosClient, reloj: Reloj): Router
     res
       .set('Cache-Control', CACHE_CONTROL)
       .json(bancos.map(({ codigo, nombre }) => ({ codigo, nombre })));
+  });
+
+  /**
+   * Cuentas de la empresa activa: el RUT sale de la sesión, nunca de la petición (RN-02). Sin saldo ni
+   * estado: el saldo solo se muestra al liberar y el bloqueo lo controla el core al cargar (spec HU-12a).
+   * Depende de la empresa activa, así que no se reutiliza desde la caché del navegador.
+   */
+  router.get('/cuentas', async (_req, res) => {
+    const sesion = res.locals.sesion!;
+    const cuentas = await catalogos.cuentas(contextoDe(sesion), sesion.empresaActiva.rut);
+    res
+      .set('Cache-Control', SIN_CACHE)
+      .json(cuentas.map(({ numero, moneda }) => ({ numero, moneda })));
   });
 
   return router;

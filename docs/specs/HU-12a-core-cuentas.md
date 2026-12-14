@@ -142,7 +142,7 @@ Característica: Simulador del core de cuentas
 
 ### bff
 - **Ruta:** `GET /api/v1/catalogos/cuentas`, dentro del router de catálogos (sesión obligatoria y sin parámetros). Llama a `GET /cuentas?rutTitular=<empresaActiva.rut>` con el JWT interno del usuario.
-- **Respuesta:** `200 [{numero, moneda}]`. **Sin saldo ni estado:** el saldo solo se ve al liberar (HU-05), y el bloqueo lo controla el core al cargar (decisiones 2 y 3). Como no lleva datos que cambien, usa `Cache-Control: private, max-age=300`, igual que los demás catálogos.
+- **Respuesta:** `200 [{numero, moneda}]`. **Sin saldo ni estado:** el saldo solo se ve al liberar (HU-05), y el bloqueo lo controla el core al cargar (decisiones 2 y 3). Usa `Cache-Control: private, no-cache`: la lista depende de la **empresa activa** de la sesión, y si se cacheara en el navegador, un futuro cambio de empresa mostraría las cuentas de la anterior.
 - **Cliente:** `catalogosClient.cuentas(rutTitular, contexto)`. Cualquier error del core da **503**, incluidos 400 y 404: el usuario no envió parámetros, así que un 400 sería un fallo interno. Lo mismo vale para una caída, un timeout o un cuerpo que no es JSON.
 - **Configuración:** `SIM_CORE_CUENTAS_URL` (por defecto `http://sim-core-cuentas:8086`), también en la sonda de salud.
 
@@ -182,7 +182,7 @@ Los resultados de negocio del cargo (`SALDO_INSUFICIENTE`, `CUENTA_BLOQUEADA`) v
 | T11 · Reversa con BD: saldo restituido, idempotente (el mismo `saldoResultante`), NO_APLICA con `saldoResultante` null; después, `GET /cargos/X` trae `reversadoEn` | integ | `CargosControllerIT` |
 | T12 · Concurrencia: 2 cargos simultáneos del mismo idOperacion → los dos 200 OK con el mismo saldo y un solo movimiento; mismo idOperacion en cuentas distintas → uno OK y el otro 409 (nunca 500); N cargos distintos sobre una cuenta → saldo exacto; 2 reversas simultáneas → un solo REVERSA | integ | `CargosConcurrenciaIT` |
 | T13 · Seguridad en las 4 rutas: sin token, vencido o con firma inválida → 401; token de servicio → 403 `ACCESO_DENEGADO` | integ | `SeguridadCoreIT` |
-| T14 · BFF: sin sesión → 401; con sesión usa `empresaActiva.rut` (Ana → Los Robles; Elena con Pacífico → 1 cuenta; Elena con Los Robles → 4); `Cache-Control: private, max-age=300`; ignora los parámetros de query; la respuesta no trae `saldo` ni `estado` aunque el core los envíe | unit (supertest) | `catalogos.test.ts` |
+| T14 · BFF: sin sesión → 401; con sesión usa `empresaActiva.rut` (Ana → Los Robles; Elena con Pacífico → 1 cuenta; Elena con Los Robles → 4); `Cache-Control: private, no-cache`; ignora los parámetros de query; la respuesta no trae `saldo` ni `estado` aunque el core los envíe | unit (supertest) | `catalogos.test.ts` |
 | T15 · BFF cliente: JWT del usuario, RUT codificado en la query; 400, 404, 5xx, timeout o no JSON → 503 | unit | `catalogosClient.test.ts` |
 | T16 · Stack: curl con la sesión de Ana y con la de Elena | manual/e2e | evidencia en el PR |
 

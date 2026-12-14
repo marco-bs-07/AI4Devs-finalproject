@@ -1,5 +1,5 @@
 import { crearApp } from '../src/app';
-import type { CatalogosClient } from '../src/clients/catalogosClient';
+import type { CatalogosClient, CuentaDeServicio } from '../src/clients/catalogosClient';
 import type { VerificarServicio } from '../src/clients/saludClient';
 import type {
   EmpresaDeUsuario,
@@ -91,12 +91,24 @@ export function cookieSesion(setCookie: string[] | string | undefined): string |
   return lista.find((c) => c.startsWith('TAV_SESSION='));
 }
 
-/** ms-feriados y ms-bancos falsos: registran las llamadas (con su contexto) y responden datos fijos. */
+/** Cuentas de la semilla del core (readme §1.4), por RUT titular. */
+export const CUENTAS_POR_TITULAR: Record<string, CuentaDeServicio[]> = {
+  '76123456-0': [
+    { numero: '0011223344', moneda: 'CLP', saldo: 2_000_000_000, estado: 'ACTIVA' },
+    { numero: '0011223345', moneda: 'CLP', saldo: 1_000_000, estado: 'ACTIVA' },
+    { numero: '0011223346', moneda: 'CLP', saldo: 500_000_000, estado: 'BLOQUEADA' },
+    { numero: '0011223347', moneda: 'CLP', saldo: 500_000_000, estado: 'ACTIVA' },
+  ],
+  '77654321-7': [{ numero: '0022334455', moneda: 'CLP', saldo: 300_000_000, estado: 'ACTIVA' }],
+};
+
+/** ms-feriados, ms-bancos y sim-core-cuentas falsos: registran las llamadas (con su contexto) y responden datos fijos. */
 export function catalogosFalso(opciones: { fallo?: Error } = {}) {
   const llamadas: {
     feriados: { contexto: ContextoInterno; desde: string; hasta: string }[];
     bancos: { contexto: ContextoInterno; servicio: string }[];
-  } = { feriados: [], bancos: [] };
+    cuentas: { contexto: ContextoInterno; rutTitular: string }[];
+  } = { feriados: [], bancos: [], cuentas: [] };
   const client: CatalogosClient = {
     async feriados(contexto, desde, hasta) {
       llamadas.feriados.push({ contexto, desde, hasta });
@@ -123,6 +135,11 @@ export function catalogosFalso(opciones: { fallo?: Error } = {}) {
           servicios: [{ servicio: 'LBTR', habilitado: true }],
         },
       ];
+    },
+    async cuentas(contexto, rutTitular) {
+      llamadas.cuentas.push({ contexto, rutTitular });
+      if (opciones.fallo) throw opciones.fallo;
+      return CUENTAS_POR_TITULAR[rutTitular] ?? [];
     },
   };
   return { client, llamadas };

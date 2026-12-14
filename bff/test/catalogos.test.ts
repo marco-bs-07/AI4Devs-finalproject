@@ -2,6 +2,7 @@ import request from 'supertest';
 import { problema, ProblemaHttp } from '../src/domain/problema';
 import {
   ANA,
+  ELENA,
   LOS_ROBLES_ANA,
   PASSWORD,
   catalogosFalso,
@@ -46,7 +47,11 @@ async function conSesion(
   return { app, cookie, catalogos, manual };
 }
 
-const RUTAS = ['/api/v1/catalogos/feriados', '/api/v1/catalogos/bancos?servicio=LBTR'];
+const RUTAS = [
+  '/api/v1/catalogos/feriados',
+  '/api/v1/catalogos/bancos?servicio=LBTR',
+  '/api/v1/catalogos/cuentas',
+];
 
 describe('catálogos sin sesión (T14)', () => {
   it.each(RUTAS)('%s sin cookie → 401 sin llamar al servicio', async (ruta) => {
@@ -57,6 +62,7 @@ describe('catálogos sin sesión (T14)', () => {
     expect(res.body.codigo).toBe('NO_AUTENTICADO');
     expect(catalogos.llamadas.feriados).toHaveLength(0);
     expect(catalogos.llamadas.bancos).toHaveLength(0);
+    expect(catalogos.llamadas.cuentas).toHaveLength(0);
   });
 
   it.each(RUTAS)('%s con cookie manipulada o expirada → 401', async (ruta) => {
@@ -66,7 +72,11 @@ describe('catálogos sin sesión (T14)', () => {
     expect((await request(app).get(ruta).set('Cookie', manipulada)).status).toBe(401);
     manual.avanzar(16 * 60 * 1000);
     expect((await request(app).get(ruta).set('Cookie', cookie)).status).toBe(401);
-    expect(catalogos.llamadas.feriados.length + catalogos.llamadas.bancos.length).toBe(0);
+    expect(
+      catalogos.llamadas.feriados.length +
+        catalogos.llamadas.bancos.length +
+        catalogos.llamadas.cuentas.length,
+    ).toBe(0);
   });
 });
 
@@ -213,5 +223,104 @@ describe('sin funcionalidad requerida (T19)', () => {
     const { app, cookie } = await conSesion({ funcionalidades: ['CONSULTAR'] });
 
     expect((await request(app).get(ruta).set('Cookie', cookie)).status).toBe(200);
+  });
+});
+
+describe('GET /api/v1/catalogos/cuentas (T14 de HU-12a)', () => {
+  const PACIFICO = {
+    empresaId: 'e-2',
+    rut: '77654321-7',
+    razonSocial: 'Comercial Pacífico Ltda.',
+    tipo: 'DELEGADO' as const,
+    funcionalidades: ['CONSULTAR', 'REGISTRAR'] as typeof LOS_ROBLES_ANA.funcionalidades,
+  };
+  const ROBLES_ELENA = {
+    ...LOS_ROBLES_ANA,
+    tipo: 'APODERADO' as const,
+    funcionalidades: ['FIRMAR'] as typeof LOS_ROBLES_ANA.funcionalidades,
+  };
+
+  async function sesionDeElena(empresas: (typeof LOS_ROBLES_ANA)[]) {
+    const catalogos = catalogosFalso();
+    const app = crearAppDePrueba({
+      catalogos: catalogos.client,
+      usuarios: usuariosFalso({
+        usuarios: { [ELENA.rut]: ELENA },
+        empresas: { [ELENA.id]: empresas },
+      }).client,
+    });
+    const login = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ rut: '18.765.432-7', password: PASSWORD });
+    return { app, catalogos, cookie: cookieSesion(login.headers['set-cookie'])!.split(';')[0]! };
+  }
+
+  it('Ana recibe las 4 cuentas de Los Robles, solo número y moneda, sin caché', async () => {
+    const { app, cookie, catalogos } = await conSesion();
+
+    const res = await request(app).get('/api/v1/catalogos/cuentas').set('Cookie', cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-cache');
+    expect(res.body).toEqual([
+      { numero: '0011223344', moneda: 'CLP' },
+      { numero: '0011223345', moneda: 'CLP' },
+      { numero: '0011223346', moneda: 'CLP' },
+      { numero: '0011223347', moneda: 'CLP' },
+    ]);
+    expect(catalogos.llamadas.cuentas).toEqual([
+      {
+        contexto: expect.objectContaining({
+          usuarioId: ANA.id,
+          empresaId: LOS_ROBLES_ANA.empresaId,
+        }),
+        rutTitular: '76123456-0',
+      },
+    ]);
+  });
+
+  it('el RUT sale de la sesión: los parámetros de la query se ignoran', async () => {
+    const { app, cookie, catalogos } = await conSesion();
+
+    const res = await request(app)
+      .get('/api/v1/catalogos/cuentas?rutTitular=77654321-7')
+      .set('Cookie', cookie);
+
+    expect(res.body).toHaveLength(4);
+    expect(catalogos.llamadas.cuentas[0]!.rutTitular).toBe('76123456-0');
+  });
+
+  it('Elena con Comercial Pacífico como empresa activa recibe solo su cuenta', async () => {
+    const { app, cookie, catalogos } = await sesionDeElena([PACIFICO, ROBLES_ELENA]);
+
+    const res = await request(app).get('/api/v1/catalogos/cuentas').set('Cookie', cookie);
+
+    expect(res.body).toEqual([{ numero: '0022334455', moneda: 'CLP' }]);
+    expect(catalogos.llamadas.cuentas[0]!.rutTitular).toBe('77654321-7');
+  });
+
+  it('Elena con Los Robles como empresa activa recibe las 4 de Los Robles', async () => {
+    const { app, cookie } = await sesionDeElena([ROBLES_ELENA]);
+
+    const res = await request(app).get('/api/v1/catalogos/cuentas').set('Cookie', cookie);
+
+    expect(res.body).toHaveLength(4);
+  });
+
+  it('si el core no está disponible responde 503', async () => {
+    const fallo = new ProblemaHttp(
+      problema(
+        503,
+        'SERVICIO_NO_DISPONIBLE',
+        'Servicio no disponible',
+        'Intente nuevamente más tarde',
+      ),
+    );
+    const { app, cookie } = await conSesion({ fallo });
+
+    const res = await request(app).get('/api/v1/catalogos/cuentas').set('Cookie', cookie);
+
+    expect(res.status).toBe(503);
+    expect(res.body.codigo).toBe('SERVICIO_NO_DISPONIBLE');
   });
 });
