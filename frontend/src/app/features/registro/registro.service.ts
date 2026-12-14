@@ -25,6 +25,11 @@ export class RegistroService {
     });
   }
 
+  /** Solo el calendario: se vuelve a pedir tras un CORTE_HORARIO (cambió fechaMinimaCurse). */
+  calendario(): Observable<CalendarioCatalogo> {
+    return this.http.get<CalendarioCatalogo>('/api/v1/catalogos/feriados');
+  }
+
   registrar(solicitud: RegistroOperacionRequest): Observable<OperacionRegistrada> {
     return this.http.post<OperacionRegistrada>('/api/v1/operaciones', solicitud);
   }

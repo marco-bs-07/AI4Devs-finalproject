@@ -42,11 +42,18 @@ import {
 import { montoMinimoValidator } from '../../shared/validators/monto-minimo.validator';
 import { rutValidator } from '../../shared/validators/rut.validator';
 import { MENSAJE_GENERICO, MENSAJES_CAMPO, MENSAJES_GLOBALES } from './mensajes';
-import type { Catalogos, RegistroOperacionRequest } from './registro.model';
+import type { CalendarioCatalogo, Catalogos, RegistroOperacionRequest } from './registro.model';
 import { RegistroService } from './registro.service';
 
 type EstadoCatalogos =
   { estado: 'cargando' } | { estado: 'error' } | { estado: 'listo'; datos: Catalogos };
+
+/** Caracteres de control (saltos de línea, tabuladores, NUL): la misma regla que el BFF y el servicio. */
+const CONTROL = /\p{Cc}/u;
+
+function sinControlValidator(control: AbstractControl): ValidationErrors | null {
+  return CONTROL.test((control.value as string | null) ?? '') ? { control: true } : null;
+}
 
 /** Nombre: sin espacios al inicio/fin, 2 a 120 caracteres; solo espacios cuenta como vacío. */
 function nombreValidator(control: AbstractControl): ValidationErrors | null {
@@ -112,13 +119,15 @@ export class Registro {
   });
   protected readonly cuentas = computed(() => this.datos()?.cuentas ?? []);
   protected readonly bancos = computed(() => this.datos()?.bancos ?? []);
+  /** Calendario recargado tras un CORTE_HORARIO: reemplaza al de la carga inicial. */
+  private readonly calendarioRecargado = signal<CalendarioCatalogo | null>(null);
   protected readonly calendario = computed<CalendarioHabil | null>(() => {
-    const d = this.datos();
-    if (!d) return null;
+    const c = this.calendarioRecargado() ?? this.datos()?.calendario;
+    if (!c) return null;
     return {
-      minima: d.calendario.fechaMinimaCurse,
-      maxima: d.calendario.hasta,
-      feriados: new Set(d.calendario.feriados.map((f) => f.fecha)),
+      minima: c.fechaMinimaCurse,
+      maxima: c.hasta,
+      feriados: new Set(c.feriados.map((f) => f.fecha)),
     };
   });
   protected readonly fechaMinima = computed(() => {
@@ -142,7 +151,7 @@ export class Registro {
     }),
     nombreBeneficiario: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, nombreValidator],
+      validators: [Validators.required, nombreValidator, sinControlValidator],
     }),
     bancoAbonoCodigo: new FormControl('', { nonNullable: true, validators: Validators.required }),
     cuentaAbono: new FormControl('', {
@@ -154,7 +163,10 @@ export class Registro {
       Validators.required,
       fechaHabilValidator(() => this.calendario()),
     ]),
-    glosa: new FormControl('', { nonNullable: true, validators: Validators.maxLength(100) }),
+    glosa: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.maxLength(100), sinControlValidator],
+    }),
   });
 
   protected readonly enviando = signal(false);
@@ -186,6 +198,20 @@ export class Registro {
     });
   }
 
+  /**
+   * Pasaron las 16:00 con el formulario abierto: se pide de nuevo el calendario (fechaMinimaCurse ahora es
+   * mañana) para que el selector ya no ofrezca hoy. La fecha queda marcada con el error hasta que se cambie.
+   */
+  private recargarCalendario(): void {
+    this.servicio.calendario().subscribe({
+      next: (c) => {
+        this.calendarioRecargado.set(c);
+        this.form.controls.fechaCurse.setErrors({ servidor: MENSAJES_CAMPO['CORTE_HORARIO'] });
+      },
+      error: () => undefined, // el mensaje global ya explica qué hacer
+    });
+  }
+
   private solicitud(): RegistroOperacionRequest {
     const v = this.form.getRawValue();
     const glosa = v.glosa.trim();
@@ -209,6 +235,7 @@ export class Registro {
     }
     if (e.status === 401) return; // lo resuelve el interceptor (redirige al login)
     const codigo = e.error?.codigo as string | undefined;
+    if (codigo === 'CORTE_HORARIO') this.recargarCalendario();
     const errores = (e.error?.errores ?? []) as { campo: string; codigo: string }[];
     // Cada error del backend queda en su campo (setErrors) hasta que el usuario lo cambie
     let asignados = 0;

@@ -231,6 +231,54 @@ describe('Registro', () => {
     expect(screen.queryByText(/Operación N°/)).not.toBeInTheDocument();
   });
 
+  it('tras un 422 CORTE_HORARIO recarga el calendario: hoy deja de ser elegible', async () => {
+    const { http, usuario } = await renderizar();
+    await completar(usuario, { fecha: '14-12-2026' });
+    await usuario.click(boton());
+
+    http
+      .expectOne('/api/v1/operaciones')
+      .flush(
+        { codigo: 'CORTE_HORARIO', errores: [{ campo: 'fechaCurse', codigo: 'CORTE_HORARIO' }] },
+        { status: 422, statusText: 'x' },
+      );
+    http
+      .expectOne('/api/v1/catalogos/feriados')
+      .flush({ ...CALENDARIO, fechaMinimaCurse: '2026-12-15' });
+
+    expect(
+      await screen.findByText(
+        'Después de las 16:00 no se puede registrar con fecha de hoy. Elija el próximo día hábil.',
+      ),
+    ).toBeInTheDocument();
+    expect(boton()).toBeDisabled();
+
+    // Volver a escribir hoy: ahora el validador local lo rechaza
+    const fecha = screen.getByLabelText('Fecha de curse');
+    await usuario.clear(fecha);
+    await usuario.type(fecha, '14-12-2026');
+    await usuario.tab();
+    expect(await screen.findByText('Debe seleccionar una fecha hábil')).toBeInTheDocument();
+
+    await usuario.clear(fecha);
+    await usuario.type(fecha, '15-12-2026');
+    await usuario.tab();
+    expect(boton()).toBeEnabled();
+  });
+
+  it('un nombre pegado con un tabulador muestra "Contiene caracteres no permitidos"', async () => {
+    const { usuario } = await renderizar();
+    await completar(usuario, { nombre: 'X' });
+    const nombre = screen.getByLabelText('Nombre beneficiario');
+    await usuario.clear(nombre);
+    await usuario.click(nombre);
+    await usuario.paste('Servicios\tAndes');
+    await usuario.tab();
+
+    expect(await screen.findByText('Contiene caracteres no permitidos')).toBeInTheDocument();
+    expect(boton()).toBeDisabled();
+  });
+
   it('si fallan los catálogos se informa y no se puede enviar', async () => {
     await renderizar({ catalogosFallan: true });
 

@@ -53,6 +53,8 @@
       <input matInput formControlName="nombreBeneficiario" maxlength="120" autocomplete="off" />
       @if (form.controls.nombreBeneficiario.getError('servidor'); as m) {
         <mat-error>{{ m }}</mat-error>
+      } @else if (form.controls.nombreBeneficiario.hasError('control')) {
+        <mat-error>Contiene caracteres no permitidos</mat-error>
       } @else if (form.controls.nombreBeneficiario.hasError('largo')) {
         <mat-error>Debe tener entre 2 y 120 caracteres</mat-error>
       } @else if (form.controls.nombreBeneficiario.hasError('required')) {
@@ -142,10 +144,12 @@
 
     <mat-form-field appearance="outline" class="ancho-completo">
       <mat-label>Glosa (opcional)</mat-label>
-      <textarea matInput formControlName="glosa" maxlength="100" rows="2"></textarea>
+      <input matInput formControlName="glosa" maxlength="100" autocomplete="off" />
       <mat-hint align="end">{{ form.controls.glosa.value.length }}/100</mat-hint>
       @if (form.controls.glosa.getError('servidor'); as m) {
         <mat-error>{{ m }}</mat-error>
+      } @else if (form.controls.glosa.hasError('control')) {
+        <mat-error>Sin saltos de línea ni caracteres especiales</mat-error>
       }
     </mat-form-field>
 
