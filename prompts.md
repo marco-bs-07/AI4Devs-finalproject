@@ -310,19 +310,75 @@ cuando el usuario selecciona una fecha no habil, el portal se lo advierte indica
 
 ### 7. Pull Requests
 
-> No forma parte de la entrega de la etapa 1. Se completará en la etapa de desarrollo.
+Cada PR lo prepara el asistente con la skill `implementar-hu` y el agente `revisor-adversarial` antes de abrirlo. Marco lo revisa y hace el merge. Estos prompts son observaciones de Marco durante esa revisión.
 
-**Prompt 1:**
+**Prompt 1:** revisión del PR #17 (HU-11): faltaba un feriado en la migración.
 
-**Prompt 2:**
+```text
+1.- sobre el archivo sql de feriados:
+Falta agregar el dia17-sept
 
-**Prompt 3:**
+espero ese cambio para el merge, avisame cuando este corregido.
+```
+
+**Resultado:** el asistente agregó el 17 de septiembre de 2026 y de 2027 a `V2__feriados.sql`, ajustó los tests de integración de ms-feriados y la spec, volvió a correr la suite y actualizó el PR (commit `c53ba7e`).
+**Criterio humano:** Marco revisó la migración en el IDE y encontró un feriado bancario que la IA había omitido. Condicionó el merge a esa corrección.
+
+**Prompt 2:** cómo aprobar un PR propio en GitHub.
+
+```text
+sobre los 5 puntos que mencionas, me parecen correctos, no tengo observaciones.
+
+Sobre el pull request, me dice que no puedo aprobar el pr ya que no se permite que la misma persona genere el pr y lo apruebe. Que me recomiendas?
+```
+
+**Resultado:** el asistente explicó que GitHub no permite aprobar un PR propio y propuso dejar la revisión como **Comment** y mergear con "Create a merge commit". Lo agregó a la fase 7 de la skill `implementar-hu`, junto con el cierre manual del issue: `Closes #n` no cierra el issue si el PR va contra una rama distinta de `main`.
+**Criterio humano:** Marco mantuvo la regla de que solo él hace el merge (el agente nunca mergea) y desde entonces revisa todos los PR como comentario.
 
 ---
 
 ### 8. Etapa de desarrollo
 
 Prompts clave de la etapa 2 (desarrollo), agrupados por fase. Cada HU se implementa con la skill `implementar-hu` (flujo SDD: spec → plan de tests con el agente `analista-qa` → **puerta 1**, la aprobación de Marco → código + tests → revisión con el agente `revisor-adversarial` → PR). Las reglas del harness viven en los `CLAUDE.md` del repo (raíz, `frontend/`, `bff/` y `services/`).
+
+#### 8.0 Harness (contexto avanzado)
+
+Antes de escribir código se definió el *harness* con el que el asistente trabaja en el repo:
+- **`CLAUDE.md`** en la raíz y uno por capa (`frontend/`, `bff/` y `services/`). Fijan la fuente de verdad, el idioma, el flujo de ramas y PR, las reglas de verificación no negociables y las reglas de dominio (hora de Chile, montos enteros, RUT) y de seguridad.
+- **Skills** (`.claude/skills/`): `implementar-hu` (flujo SDD completo), `nuevo-microservicio`, `registrar-prompt` y `cerrar-entrega`.
+- **Agentes** (`.claude/agents/`):
+  - `analista-qa` deriva el plan de tests desde los Gherkin, antes de la puerta 1;
+  - `revisor-adversarial` hace una revisión crítica del diff antes de cada PR, y del readme antes de cada entrega.
+- **Hooks** (`.claude/hooks/`):
+  - `proteger-secretos` bloquea la lectura y el commit de archivos de secretos;
+  - `guardia-git` impide que el agente haga merges, force-push, push a otros remotos o PR contra el repo de LIDR, y recuerda correr los tests antes de cada commit;
+  - `formatear` aplica el formateador del módulo después de cada edición.
+- **CI** (GitHub Actions): build y tests de cada módulo, y build de las imágenes en cada PR.
+- **ADR** (`docs/adr/`): las decisiones técnicas que no están en el readme. Por ejemplo, ADR-0001 (recortes) y ADR-0003 (librería común y JWT interno).
+
+**Prompt 1:** definición del harness de la etapa 2.
+
+```text
+este repositorio contiene una conversación en donde me ayudaste a definir un proyecto, eso corresponde a la etapa 1.
+Ahora necesito pasar a la etapa 2, que corresponde a la implementación, es decir a ejecutar el desarrollo de los componentes de front + backend + base datos, etc.
+Antes de pasar a la ejecución misma, necesito que revises el siguiente documento con las definiciones de la entrega.
+C:\Marco\Master_AI4DEVS\proyecto-final\Instrucciones_entrega_proyecto_final.docx
+
+Para la etapa de desarrollo, me solicitan primero generar historias de usuario, por ejemplo en Jira o Azure, en donde cada historia se haga cargo del desarrollo de una pieza de software.
+Luego de eso, requiero definir un harness para poder implementar el desarrollo de software, por ejemplo skills, reglas de verificación, revisión adversarial de pull request, que tipo de definiciones incluir en archivo claude.md
+Para esto necesito que me generes ideas de como podria definir todo el harness, primero mantengamos una conversación para definir esa estructura, una vez zanjado eso, podemos pasar a la implementación de desarrollo de software.
+Necesito que puedas guardar esta conversación, ya que estaremos iterando varias sesiones sobre esto, indicame cual es la mejor manera para que tengas siempre contexto sin tener que contarte todo de nuevo en una siguiente sesion.
+```
+
+**Resultado:** tras varias rondas de conversación, el asistente generó:
+- los `CLAUDE.md`, las skills, los agentes, los hooks, el CI y el ADR-0001;
+- en GitHub, un issue por HU, las etiquetas, el milestone y el Project.
+
+**Criterio humano:**
+- Marco eligió GitHub Issues + Projects en lugar de Azure.
+- Definió una HU-02 mínima y un PR por HU, con los tests en el mismo ticket.
+- Decidió que los `CLAUDE.md` técnicos viven en el repo y el contexto personal queda fuera.
+- Aprobó los recortes del ADR-0001 para cumplir el plazo: sin Pact, sin CLI del token, HU-09 opcional y E2E solo en local.
 
 #### 8.1 Especificación (puerta 1 de cada HU)
 
