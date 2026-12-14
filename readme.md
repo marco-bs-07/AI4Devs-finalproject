@@ -173,8 +173,8 @@ Junto al estado de la operación se guarda el **estado del cargo** (`SIN_CARGO`,
 | RN-02 | La cuenta cargo debe pertenecer a la empresa activa del usuario (titular = RUT empresa). |
 | RN-03 | Monto en CLP, entero, mínimo $1. Sin máximo en el registro. |
 | RN-04 | La fecha de curse debe estar entre hoy y hoy + 15 días corridos. |
-| RN-05 | La fecha de curse debe ser día hábil: de lunes a viernes y no feriado legal. |
-| RN-06 | El banco de abono debe estar vigente y participar en el servicio LBTR. |
+| RN-05 | La fecha de curse debe ser día hábil: de lunes a viernes y no feriado legal ni bancario (31 de diciembre). |
+| RN-06 | El banco de abono debe estar vigente y habilitado para el servicio LBTR. |
 | RN-07 | Cada acción exige la funcionalidad correspondiente en la empresa activa. Se valida en el BFF y de nuevo en el microservicio. |
 | RN-08 | Solo un usuario de tipo APODERADO en la empresa puede firmar. |
 | RN-09 | Un firmante sin grupo en la cuenta cargo se rechaza con `SIN_PODERES`. |
@@ -199,6 +199,7 @@ Junto al estado de la operación se guarda el **estado del cargo** (`SIN_CARGO`,
 - Edición de operaciones y reintentos de liberación.
 - Despliegue en la nube: el proyecto se ejecuta solo en local.
 - Notificaciones por correo y otras monedas distintas del peso chileno.
+- Feriados posteriores a 2027 y feriados regionales. Desde el 17-12-2027, el rango de fechas de curse (hoy..hoy+15) llega a 2028 y el registro responde `CALENDARIO_NO_DISPONIBLE`: un año nuevo se agrega con una migración de ms-feriados.
 
 ### **1.3. Diseño y experiencia de usuario:**
 
@@ -373,7 +374,19 @@ Contraseña de todos los usuarios de demo: `Austral2026!`.
 | Inversiones Los Robles SpA | 76.123.456-0 | `0011223344` saldo $2.000.000.000 · `0011223345` saldo $1.000.000 (saldo insuficiente) · `0011223346` **bloqueada** · `0011223347` **simula timeout** |
 | Comercial Pacífico Ltda. | 77.654.321-7 | `0022334455` saldo $300.000.000 |
 
-Catálogos: bancos ficticios (Banco Cordillera, Banco Valle Central y Banco Litoral participan en LBTR; Banco Patagonia Norte solo en TEF) y feriados legales de Chile 2026–2027.
+Catálogos:
+- **Feriados** legales de Chile 2026–2027, más el 31 de diciembre bancario. Están en la migración V2 de ms-feriados, así que se cargan con cualquier perfil; no se incluyen los feriados regionales.
+- **Bancos** ficticios (semilla de ms-bancos):
+
+| Código | Banco | LBTR | TEF | Escenario |
+|---|---|---|---|---|
+| 101 | Banco Austral | ✔ | ✔ | Transferencia LBTR al mismo banco |
+| 102 | Banco Cordillera | ✔ | ✔ | |
+| 103 | Banco Valle Central | ✔ | ✔ | |
+| 104 | Banco Litoral | ✔ | — | |
+| 105 | Banco Patagonia Norte | — | ✔ | Solo TEF |
+| 106 | Banco Andino | deshabilitado | ✔ | Vigente, pero deshabilitado para LBTR |
+| 107 | Banco Boreal | ✔ | ✔ | **No vigente**: no aparece en ningún servicio |
 
 #### Token virtual
 
@@ -394,7 +407,7 @@ cd frontend && npx playwright install chromium   # una vez
 cd frontend && npm run e2e                         # E2E (Playwright) con el stack levantado
 ```
 
-El E2E se ejecuta en local con el stack levantado (recorte: no corre en CI). En WSL/Linux, la primera vez puede faltar alguna librería del sistema para Chromium (por ejemplo `libasound2`); se instalan con `sudo npx playwright install-deps chromium`.
+El E2E se ejecuta en local con el stack levantado (recorte: no corre en CI). En WSL/Linux, la primera vez puede faltar alguna librería del sistema para Chromium (en Ubuntu/WSL, `libasound2t64`): se instala una vez con `sudo apt-get install -y libasound2t64`. Si Chromium sigue sin arrancar, `cd frontend && sudo npx playwright install-deps chromium` instala todas sus dependencias.
 
 #### Desarrollo sin Docker para el BFF o el frontend
 
@@ -488,7 +501,7 @@ flowchart TB
 | **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
 | **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient`, Resilience4j (timeouts), ShedLock | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
 | **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados legales y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
-| **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una. | `banco`, `banco_servicio` |
+| **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una, con dos niveles de habilitación: el banco (`vigente`) y cada servicio (`habilitado`). | `banco`, `banco_servicio` |
 | **sim-firmas-poderes** | Spring Boot 3.5, Java 25, Flyway | Simula el sistema Firmas, Sociedades y Poderes: grupos de apoderados por cuenta y evaluación *sin estado* de una firma con las firmas previas. | `grupo_poder`, `grupo_miembro` |
 | **sim-core-cuentas** | Spring Boot 3.5, Java 25, Flyway | Simula el core de cuentas corrientes: cuentas por titular, cargos idempotentes, reversas y escenarios forzados (bloqueo, timeout). | `cuenta`, `movimiento` |
 | **PostgreSQL** | PostgreSQL 17 | Persistencia, con un schema y un usuario por servicio. | — |
@@ -520,15 +533,15 @@ flowchart TB
 
 | Método y ruta | Función |
 |---|---|
-| `GET /feriados?desde=&hasta=` | Feriados del rango |
-| `GET /dias-habiles/{fecha}` | `{fecha, habil, motivo: FIN_DE_SEMANA \| FERIADO}` |
+| `GET /feriados?desde=&hasta=` | Feriados del rango (máximo 366 días): `[{fecha, descripcion, tipo, irrenunciable}]` ordenados por fecha. Un año sin calendario cargado → 422 `CALENDARIO_NO_DISPONIBLE` |
+| `GET /dias-habiles/{fecha}` | `{fecha, habil, motivo: FIN_DE_SEMANA \| FERIADO \| null}`. Un feriado en fin de semana se informa como `FERIADO` |
 
 **ms-bancos**
 
 | Método y ruta | Función |
 |---|---|
-| `GET /bancos?servicio=LBTR` | Bancos vigentes de un servicio |
-| `GET /bancos/{codigo}` | Detalle y servicios en los que participa |
+| `GET /bancos?servicio=LBTR` | Bancos vigentes y habilitados en el servicio, ordenados por nombre: `[{codigo, nombre, rut, vigente, servicios: [{servicio, habilitado}]}]` |
+| `GET /bancos/{codigo}` | Detalle y habilitación por servicio, aunque el banco no esté vigente; 404 `BANCO_NO_ENCONTRADO` si no existe |
 
 **sim-firmas-poderes**
 
@@ -875,7 +888,7 @@ erDiagram
     FERIADO {
         date fecha PK
         varchar descripcion "NOT NULL"
-        varchar tipo "NOT NULL, CIVIL o RELIGIOSO"
+        varchar tipo "NOT NULL, CIVIL, RELIGIOSO o BANCARIO"
         boolean irrenunciable "NOT NULL DEFAULT false"
     }
     BANCO {
@@ -887,6 +900,7 @@ erDiagram
     BANCO_SERVICIO {
         varchar banco_codigo PK, FK
         varchar servicio PK "LBTR, TEF"
+        boolean habilitado "NOT NULL DEFAULT true"
     }
 ```
 
@@ -1057,7 +1071,7 @@ Bitácora inmutable de eventos de la operación. Relación 1:N con `operacion`.
 |---|---|---|---|
 | fecha | `date` | PK | Día feriado |
 | descripcion | `varchar(120)` | NOT NULL | Ej.: "Fiestas Patrias" |
-| tipo | `varchar(10)` | NOT NULL, CHECK IN ('CIVIL','RELIGIOSO') | Clasificación |
+| tipo | `varchar(10)` | NOT NULL, CHECK IN ('CIVIL','RELIGIOSO','BANCARIO') | Clasificación. `BANCARIO`: el 31 de diciembre, que no es feriado legal pero no tiene LBTR |
 | irrenunciable | `boolean` | NOT NULL, DEFAULT false | Feriado irrenunciable |
 
 #### `bancos.banco` y `bancos.banco_servicio`
@@ -1066,10 +1080,11 @@ Bitácora inmutable de eventos de la operación. Relación 1:N con `operacion`.
 |---|---|---|---|
 | banco.codigo | `varchar(3)` | PK | Código de la institución |
 | banco.nombre | `varchar(120)` | NOT NULL | Nombre |
-| banco.rut | `varchar(12)` | NOT NULL, UNIQUE | RUT de la institución |
-| banco.vigente | `boolean` | NOT NULL, DEFAULT true | Disponible para operar |
+| banco.rut | `varchar(12)` | NOT NULL, UNIQUE | RUT de la institución, normalizado sin puntos |
+| banco.vigente | `boolean` | NOT NULL, DEFAULT true | El banco opera en general |
 | banco_servicio.banco_codigo | `varchar(3)` | PK, FK → banco.codigo | Banco |
 | banco_servicio.servicio | `varchar(10)` | PK, CHECK IN ('LBTR','TEF') | Servicio de pago en que participa |
+| banco_servicio.habilitado | `boolean` | NOT NULL, DEFAULT true | Puede operar en ese servicio (por ejemplo, TEF sí y LBTR no). Opera si `vigente` y `habilitado` |
 
 #### `poderes.grupo_poder` y `poderes.grupo_miembro`
 
@@ -1470,6 +1485,15 @@ SesionResponse:
 
 Una petición con sesión vigente renueva la cookie (ventana deslizante de 15 min, con un tope de 8 h desde el login). El 401 de login es siempre el mismo, exista o no el RUT.
 
+**Catálogos (HU-11)**
+
+Requieren sesión, pero no una funcionalidad concreta. Responden con `Cache-Control: private, max-age=300`.
+
+| Método y ruta | Respuesta OK | Errores |
+|---|---|---|
+| `GET /api/v1/catalogos/feriados[?desde=&hasta=]` | `200 {hoy, desde, hasta, feriados: [{fecha, descripcion}]}`. Sin parámetros, el rango es hoy..hoy+15 (RN-04), con `hoy` en hora de Chile: el selector de fecha no depende de la zona del navegador | 401 `NO_AUTENTICADO` · 400 `SOLICITUD_INVALIDA` (`OBLIGATORIO`, `VALOR_INVALIDO`, `RANGO_INVALIDO`) · 422 `CALENDARIO_NO_DISPONIBLE` · 503 |
+| `GET /api/v1/catalogos/bancos?servicio=LBTR\|TEF` | `200 [{codigo, nombre}]`: bancos vigentes y habilitados en el servicio, ordenados por nombre | 401 · 400 (`servicio`: `OBLIGATORIO` o `VALOR_INVALIDO`) · 503 |
+
 **Catálogo de códigos de error de negocio**
 
 | Código | HTTP | Cuándo |
@@ -1481,6 +1505,8 @@ Una petición con sesión vigente renueva la cookie (ventana deslizante de 15 mi
 | `SIN_EMPRESAS` | 403 | Credenciales correctas, pero sin empresas activas |
 | `SERVICIO_NO_DISPONIBLE` | 503 | Un microservicio no responde o falla durante el login |
 | `TOKEN_INTERNO_INVALIDO` | 401 | (Interno, servicio a servicio) JWT interno ausente o inválido |
+| `CALENDARIO_NO_DISPONIBLE` | 422 | No hay feriados cargados para algún año de la fecha o del rango |
+| `BANCO_NO_ENCONTRADO` | 404 | (Interno) El código no existe en ms-bancos |
 | `ACCESO_DENEGADO` | 403 | (Interno) Token de servicio fuera de las rutas declaradas, o token de usuario con otro `usuarioId` |
 | `MONTO_INVALIDO` | 400 | Monto < 1 o no entero |
 | `FECHA_FUERA_RANGO` | 400 | Fecha de curse anterior a hoy o posterior a hoy + 15 |
