@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cl.bancoaustral.tav.simcorecuentas.BasePostgresIT;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -14,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
 
@@ -103,6 +105,52 @@ class CargosConcurrenciaIT extends BasePostgresIT {
             assertThat(r.getStatusCode().value()).isEqualTo(200);
             assertThat(r.getBody().get("resultado").asText()).isEqualTo("REVERSADA");
         });
+        assertThat(saldo("0011223344")).isEqualTo(2_000_000_000L);
+        assertThat(movimientos(x)).isEqualTo(2);
+    }
+
+    @Autowired javax.sql.DataSource dataSource;
+
+    /** Espera (sin dormir) hasta que haya n sesiones del core bloqueadas esperando un lock. */
+    void esperarSesionesBloqueadas(int n) {
+        long limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (jdbc.queryForObject("select count(*) from pg_stat_activity where usename = 'core' "
+                + "and wait_event_type = 'Lock'", Integer.class) < n) {
+            if (System.nanoTime() > limite) {
+                throw new AssertionError("No se bloquearon " + n + " sesiones");
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    /**
+     * Hallazgo 1 de la revisión: un cargo retenido (la fila de la cuenta está tomada) y una reversa de la misma
+     * operación que llega mientras tanto. La reversa espera al cargo y lo reversa: nunca responde NO_APLICA
+     * dejando el cargo aplicado.
+     */
+    @Test
+    void unaReversaQueLlegaDuranteElCargoEsperaYLoReversa() throws Exception {
+        UUID x = UUID.randomUUID();
+        String token = tokenDeUsuario();
+        ExecutorService hilos = Executors.newFixedThreadPool(2);
+        try (Connection retencion = dataSource.getConnection()) {
+            retencion.setAutoCommit(false);
+            retencion.createStatement().execute("select * from cuenta where numero = '0011223344' for update");
+
+            Future<ResponseEntity<JsonNode>> cargo = hilos.submit(
+                    () -> post("/cargos", cargo(x, "0011223344", 7_000), token, JsonNode.class));
+            esperarSesionesBloqueadas(1);
+            Future<ResponseEntity<JsonNode>> reversa = hilos.submit(
+                    () -> post("/cargos/" + x + "/reversa", null, token, JsonNode.class));
+            esperarSesionesBloqueadas(2);
+
+            retencion.commit();
+
+            assertThat(cargo.get(30, TimeUnit.SECONDS).getBody().get("resultado").asText()).isEqualTo("OK");
+            assertThat(reversa.get(30, TimeUnit.SECONDS).getBody().get("resultado").asText()).isEqualTo("REVERSADA");
+        } finally {
+            hilos.shutdownNow();
+        }
         assertThat(saldo("0011223344")).isEqualTo(2_000_000_000L);
         assertThat(movimientos(x)).isEqualTo(2);
     }

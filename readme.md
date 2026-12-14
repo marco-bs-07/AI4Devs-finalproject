@@ -557,7 +557,9 @@ flowchart TB
 | `GET /cuentas?rutTitular=` | Cuentas de una empresa: `[{numero, moneda, saldo, estado}]`, ordenadas por número. RUT sin puntos y con guion (`76123456-0`); otro formato → 400 |
 | `POST /cargos` | Recibe `{idOperacion, cuenta, monto}` y devuelve `200 {idOperacion, resultado: OK \| SALDO_INSUFICIENTE \| CUENTA_BLOQUEADA, saldoResultante}`. Idempotente: repetir el mismo cargo devuelve el resultado guardado; con otra cuenta u otro monto → 409 `CARGO_INCONSISTENTE`; tras la reversa → 409 `CARGO_REVERSADO`. Cuenta inexistente → 404 `CUENTA_NO_ENCONTRADA`. La cuenta con `simular_timeout` espera 5 s (más que los 3 s del cliente), responde 504 `TIEMPO_EXCEDIDO` y **no aplica el cargo** |
 | `GET /cargos/{idOperacion}` | Estado del cargo, para la conciliación: `{idOperacion, cuenta, monto, estado: APLICADO \| REVERSADO, aplicadoEn, reversadoEn}`; sin cargo aplicado → 404 `CARGO_NO_ENCONTRADO` |
-| `POST /cargos/{idOperacion}/reversa` | Reversa idempotente: `REVERSADA` (con el saldo resultante) o `NO_APLICA` si no hubo cargo. Responde de inmediato y no mira el estado de la cuenta |
+| `POST /cargos/{idOperacion}/reversa` | Reversa idempotente: `REVERSADA` (con el saldo resultante) o `NO_APLICA` si no hubo cargo. Con `NO_APLICA` queda una marca, y un cargo posterior de esa operación se rechaza con 409 `CARGO_REVERSADO`. Si el cargo de la operación sigue en curso, la reversa espera a que termine y lo reversa (cargo y reversa de una misma operación se serializan con un bloqueo de PostgreSQL). No mira el estado de la cuenta |
+
+La OpenAPI de cada servicio la genera springdoc a partir de las anotaciones `@Operation` y se publica en `/v3/api-docs` (con JWT interno); no se versiona un archivo aparte en `docs/openapi`.
 
 Todas las rutas exigen un JWT interno **de usuario**: el simulador representa un sistema externo y no valida pertenencia ni funcionalidades (RN-02 se valida en el BFF y en ms-operaciones). Los jobs sin usuario (cargo programado y conciliación) necesitarán habilitar el token de servicio en sus rutas, con un ADR, cuando se implementen.
 
@@ -945,6 +947,10 @@ erDiagram
         numeric saldo_resultante "NOT NULL"
         timestamptz creado_en "NOT NULL"
     }
+    REVERSA_SIN_CARGO {
+        uuid id_operacion PK
+        timestamptz creado_en "NOT NULL"
+    }
 ```
 
 **Referencias lógicas entre servicios**
@@ -1124,7 +1130,7 @@ Relación 1:N entre grupo y miembros. Un apoderado puede pertenecer a varios gru
 | movimiento.saldo_resultante | `numeric(15,0)` | NOT NULL | Saldo tras el movimiento |
 | movimiento.creado_en | `timestamptz` | NOT NULL | Momento |
 
-Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de cargos y reversas. El estado del cargo (`APLICADO` o `REVERSADO`) y sus fechas se derivan de los movimientos: no hay columna de estado. Un cargo rechazado (saldo o bloqueo) no deja movimiento. `cuenta.rut_titular` usa el formato del sistema (`76123456-0`).
+Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de cargos y reversas. El estado del cargo (`APLICADO` o `REVERSADO`) y sus fechas se derivan de los movimientos: no hay columna de estado. Un cargo rechazado (saldo o bloqueo) no deja movimiento. `cuenta.rut_titular` usa el formato del sistema (`76123456-0`). La tabla auxiliar `core.reversa_sin_cargo (id_operacion PK, creado_en)` registra las reversas que llegaron antes que cualquier cargo de la operación, para rechazar un cargo posterior.
 
 ---
 
@@ -1981,4 +1987,4 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
 - **Qué incluye:** ms-feriados (feriados 2026–2027, regla de día hábil, caché Caffeine), ms-bancos (habilitación por servicio LBTR/TEF), y en el BFF `GET /api/v1/catalogos/feriados` y `/bancos`.
 - **Decisiones de Marco:** el 31-12 como feriado bancario, dos marcas por banco (vigente y habilitado por servicio), calendario solo hasta 2027 y, al revisar el PR, el 17 de septiembre como feriado adicional.
 - **Revisión:** 11 hallazgos; entre ellos, el BFF reenviaba campos internos del servicio (`instance`), el rango por defecto de feriados se cacheaba aunque depende del día, y el conversor de enums de Spring aceptaba `" LBTR "`.
-- **Merge:** 2026-12-14, en `feature/entrega-2-marco-bello`.
+- **Merge:** 2026-12-13, en `feature/entrega-2-marco-bello`.

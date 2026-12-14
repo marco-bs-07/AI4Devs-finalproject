@@ -67,5 +67,26 @@ class CargosTimeoutIT extends BasePostgresIT {
                 .headers(h -> h.setBearerAuth(tokenDeUsuario())).body(cargo(UUID.randomUUID(), "0011223347", 0))
                 .exchange((req, res) -> res.getStatusCode().value());
         assertThat(invalida).isEqualTo(400);
+
+        var inexistente = cliente.post().uri("/cargos").contentType(MediaType.APPLICATION_JSON)
+                .headers(h -> h.setBearerAuth(tokenDeUsuario())).body(cargo(UUID.randomUUID(), "9999999999", 1))
+                .exchange((req, res) -> res.getStatusCode().value());
+        assertThat(inexistente).isEqualTo(404);
+    }
+
+    @Test
+    void laRepeticionInconsistenteYLaOperacionReversadaSobreLaCuentaDeTimeoutNoEsperan() {
+        var cliente = cliente(Duration.ofMillis(250));
+        UUID x = UUID.randomUUID();
+        post("/cargos", cargo(x, "0011223344", 100), tokenDeUsuario(), JsonNode.class);
+        UUID y = UUID.randomUUID();
+        post("/cargos/" + y + "/reversa", null, tokenDeUsuario(), JsonNode.class);
+
+        for (UUID id : new UUID[] {x, y}) {
+            var status = cliente.post().uri("/cargos").contentType(MediaType.APPLICATION_JSON)
+                    .headers(h -> h.setBearerAuth(tokenDeUsuario())).body(cargo(id, "0011223347", 100))
+                    .exchange((req, res) -> res.getStatusCode().value());
+            assertThat(status).isEqualTo(409);
+        }
     }
 }

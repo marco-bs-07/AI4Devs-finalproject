@@ -1,6 +1,8 @@
 -- HU-12a · TAV-BE-06: cuentas corrientes y movimientos del core simulado (readme §3).
 -- Los cargos y reversas son idempotentes por (id_operacion, tipo). El estado del cargo (APLICADO/REVERSADO)
 -- se deriva de los movimientos: no hay columna de estado (spec HU-12a).
+-- reversa_sin_cargo: reversa que llegó antes que el cargo (timeout del cliente); un cargo posterior de esa
+-- operación se rechaza con 409 CARGO_REVERSADO (hallazgo 1 de la revisión adversarial).
 
 CREATE TABLE cuenta (
     numero           varchar(20)    PRIMARY KEY,
@@ -33,3 +35,8 @@ CREATE TABLE movimiento (
 );
 
 CREATE INDEX movimiento_cuenta_idx ON movimiento (cuenta_numero);
+
+CREATE TABLE reversa_sin_cargo (
+    id_operacion  uuid         PRIMARY KEY,
+    creado_en     timestamptz  NOT NULL
+);

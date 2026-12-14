@@ -4,6 +4,7 @@ import cl.bancoaustral.tav.simcorecuentas.application.port.out.CuentaRepositoryP
 import cl.bancoaustral.tav.simcorecuentas.domain.Cuenta;
 import cl.bancoaustral.tav.simcorecuentas.domain.EstadoCuenta;
 import cl.bancoaustral.tav.simcorecuentas.domain.Rut;
+import cl.bancoaustral.tav.simcorecuentas.domain.RutInvalidoException;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -42,7 +43,14 @@ class CuentaRepositoryAdapter implements CuentaRepositoryPort {
     }
 
     static Cuenta aDominio(CuentaJpaEntity e) {
-        return new Cuenta(e.getNumero(), new Rut(e.getRutTitular()), e.getMoneda(), e.getSaldo(),
-                EstadoCuenta.valueOf(e.getEstado()), e.isSimularTimeout());
+        Rut titular;
+        try {
+            titular = new Rut(e.getRutTitular());
+        } catch (RutInvalidoException ex) {
+            // Dato corrupto en la BD (el CHECK valida el formato, no el DV): error interno, no un 400 del cliente
+            throw new IllegalStateException("RUT titular inválido en la cuenta " + Cuenta.enmascarar(e.getNumero()));
+        }
+        return new Cuenta(e.getNumero(), titular, e.getMoneda(), e.getSaldo(), EstadoCuenta.valueOf(e.getEstado()),
+                e.isSimularTimeout());
     }
 }

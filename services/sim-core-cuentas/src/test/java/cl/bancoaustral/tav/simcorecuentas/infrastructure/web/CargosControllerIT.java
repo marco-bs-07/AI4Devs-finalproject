@@ -192,4 +192,19 @@ class CargosControllerIT extends BasePostgresIT {
         assertThat(reversar(x).get("resultado").asText()).isEqualTo("REVERSADA");
         assertThat(saldo("0011223344")).isEqualTo(2_000_000_000L);
     }
+
+    @Test
+    void siLaReversaLlegaAntesQueElCargoElCargoPosteriorEs409() {
+        UUID x = UUID.randomUUID();
+        assertThat(reversar(x).get("resultado").asText()).isEqualTo("NO_APLICA");
+        assertThat(reversar(x).get("resultado").asText()).isEqualTo("NO_APLICA");
+
+        var r = post("/cargos", cargo(x, "0011223344", 100), tokenDeUsuario(), JsonNode.class);
+
+        assertThat(r.getStatusCode().value()).isEqualTo(409);
+        assertThat(r.getBody().get("codigo").asText()).isEqualTo("CARGO_REVERSADO");
+        assertThat(saldo("0011223344")).isEqualTo(2_000_000_000L);
+        assertThat(movimientos(x)).isZero();
+        assertThat(get("/cargos/" + x, tokenDeUsuario(), JsonNode.class).getStatusCode().value()).isEqualTo(404);
+    }
 }

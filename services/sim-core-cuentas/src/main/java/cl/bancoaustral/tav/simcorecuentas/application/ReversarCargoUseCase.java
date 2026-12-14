@@ -17,8 +17,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * POST /cargos/{idOperacion}/reversa, idempotente (readme §2.2, RN-19). Sin cargo → NO_APLICA. No mira el
- * estado de la cuenta (decisión 4) ni simula timeout: responde de inmediato.
+ * POST /cargos/{idOperacion}/reversa, idempotente (readme §2.2, RN-19). Sin cargo → NO_APLICA, y queda una
+ * marca para que un cargo posterior de la operación se rechace. No mira el estado de la cuenta (decisión 4) ni
+ * simula timeout.
  */
 public class ReversarCargoUseCase {
 
@@ -46,8 +47,14 @@ public class ReversarCargoUseCase {
     }
 
     private RespuestaReversa reversar(UUID idOperacion) {
+        // Si hay un cargo de esta operación en vuelo, se espera a que termine (hallazgo 1 de la revisión)
+        movimientos.bloquearOperacion(idOperacion);
         Optional<Movimiento> cargo = buscar(movimientos.porOperacion(idOperacion), TipoMovimiento.CARGO);
         if (cargo.isEmpty()) {
+            if (!movimientos.reversadaSinCargo(idOperacion)) {
+                movimientos.registrarReversaSinCargo(idOperacion, reloj.instant());
+            }
+            log.info("Reversa {}: NO_APLICA (sin cargo; un cargo posterior se rechazará)", idOperacion);
             return new RespuestaReversa(idOperacion, ResultadoReversa.NO_APLICA, null);
         }
         Cuenta cuenta = cuentas.bloquearParaActualizar(cargo.get().cuentaNumero())

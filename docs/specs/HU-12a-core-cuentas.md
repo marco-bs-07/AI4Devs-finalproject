@@ -212,7 +212,9 @@ Las cuentas en los logs se verifican a ojo en la revisión. No hay test automát
 **Supuestos técnicos:**
 - Saldos de la semilla que el readme no fija: `0011223346` (bloqueada) y `0011223347` (timeout) con $500.000.000 cada una. Así, sus escenarios fallan por bloqueo o timeout y nunca por saldo.
 - Un cargo rechazado (saldo o bloqueo) no deja registro: repetirlo vuelve a evaluar la cuenta. No hay riesgo de doble cargo.
-- Una reversa NO_APLICA tampoco deja registro. Con la duda 1 resuelta como "no aplica", ningún cargo llega tarde, así que no hace falta una marca de "reversa anticipada".
+- ~~Una reversa NO_APLICA tampoco deja registro.~~ **Corregido tras la revisión adversarial (hallazgo 1):** el supuesto "ningún cargo llega tarde" solo valía para la cuenta forzada. Un timeout real del cliente sobre una cuenta normal (por ejemplo, un cargo esperando el bloqueo de la fila) podía dejar el cargo aplicado después de una reversa NO_APLICA. Ahora:
+  - cargo y reversa de una misma operación se serializan con `pg_advisory_xact_lock(hashtextextended(idOperacion))`, tomado antes que el bloqueo de la cuenta y en el mismo orden en ambos casos (sin interbloqueos);
+  - una reversa NO_APLICA deja una marca en `reversa_sin_cargo`, y un cargo posterior de la operación responde 409 `CARGO_REVERSADO`.
 - `GET /cuentas` del simulador no valida la pertenencia. Representa un sistema externo, y quien lo consulta (el BFF con el RUT de la sesión, y ms-operaciones) es responsable de RN-02.
 - Los IT de timeout usan tiempo real acotado (300 ms), porque lo que se prueba es justamente el timeout del cliente. No hay `Thread.sleep` en los tests: la espera está en el código del simulador.
 - Para HU-03: ms-operaciones necesita el RUT de la empresa activa para validar RN-02. Hoy el JWT interno trae `empresaId` y no el RUT, así que se resolverá en la spec de HU-03 (que el BFF lo envíe, o agregarlo al JWT).

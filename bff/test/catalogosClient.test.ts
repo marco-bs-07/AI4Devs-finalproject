@@ -184,11 +184,28 @@ describe('catalogosClient · cuentas (T15 de HU-12a)', () => {
     expect((error as ProblemaHttp).problema.codigo).toBe('SERVICIO_NO_DISPONIBLE');
   });
 
-  it('timeout o cuerpo que no es JSON: 503', async () => {
+  it('timeout: 503', async () => {
     const lento = await servidor(() => undefined);
     const error = await cliente(lento, 50)
       .cuentas(CTX, '76123456-0')
       .catch((e: unknown) => e);
+    expect((error as ProblemaHttp).problema.status).toBe(503);
+  });
+
+  it.each([
+    ['no es JSON', 'hola'],
+    ['un objeto', '{}'],
+    ['null', 'null'],
+  ])('un 200 cuyo cuerpo es %s: 503 (no un 500 al mapear)', async (_caso, cuerpo) => {
+    const url = await servidor((_req, res) =>
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(cuerpo),
+    );
+
+    const error = await cliente(url)
+      .cuentas(CTX, '76123456-0')
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ProblemaHttp);
     expect((error as ProblemaHttp).problema.status).toBe(503);
   });
 });

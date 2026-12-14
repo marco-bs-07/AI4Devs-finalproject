@@ -27,8 +27,13 @@ class CoreEnMemoria implements CuentaRepositoryPort, MovimientoRepositoryPort, T
 
     final Map<String, Cuenta> cuentas = new LinkedHashMap<>();
     final List<Movimiento> movimientos = new ArrayList<>();
+    final java.util.Set<UUID> reversasSinCargo = new java.util.HashSet<>();
+    final List<UUID> operacionesBloqueadas = new ArrayList<>();
     int esperas;
     int transacciones;
+    /** Simula que otra transacción confirmó este movimiento justo antes del INSERT (carrera con el UNIQUE). */
+    Movimiento carreraEnRegistrar;
+    private Movimiento confirmadoPorOtro;
 
     CoreEnMemoria() {
         Rut robles = new Rut("76123456-0");
@@ -74,11 +79,31 @@ class CoreEnMemoria implements CuentaRepositoryPort, MovimientoRepositoryPort, T
 
     @Override
     public void registrar(Movimiento movimiento) {
+        if (carreraEnRegistrar != null) {
+            confirmadoPorOtro = carreraEnRegistrar;
+            carreraEnRegistrar = null;
+            throw new MovimientoDuplicadoException();
+        }
         if (movimientos.stream().anyMatch(m -> m.idOperacion().equals(movimiento.idOperacion())
                 && m.tipo() == movimiento.tipo())) {
             throw new MovimientoDuplicadoException();
         }
         movimientos.add(movimiento);
+    }
+
+    @Override
+    public void bloquearOperacion(UUID idOperacion) {
+        operacionesBloqueadas.add(idOperacion);
+    }
+
+    @Override
+    public boolean reversadaSinCargo(UUID idOperacion) {
+        return reversasSinCargo.contains(idOperacion);
+    }
+
+    @Override
+    public void registrarReversaSinCargo(UUID idOperacion, Instant cuando) {
+        reversasSinCargo.add(idOperacion);
     }
 
     @Override
@@ -94,6 +119,11 @@ class CoreEnMemoria implements CuentaRepositoryPort, MovimientoRepositoryPort, T
             cuentas.putAll(copiaCuentas);
             movimientos.clear();
             movimientos.addAll(copiaMovimientos);
+            if (confirmadoPorOtro != null) {
+                // Lo confirmó otra transacción: sobrevive al rollback de esta
+                movimientos.add(confirmadoPorOtro);
+                confirmadoPorOtro = null;
+            }
             throw e;
         }
     }

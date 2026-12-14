@@ -22,8 +22,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * POST /cargos, idempotente por idOperacion (readme §2.2, RN-18, RN-19). Orden de comprobaciones de la spec
- * HU-12a: cuenta (404) → repetición (OK guardado / 409) → timeout forzado (504, sin cargo) → con la fila
- * bloqueada: repetición otra vez, evaluación y movimiento.
+ * HU-12a: cuenta (404) → repetición (OK guardado / 409) → timeout forzado (504, sin cargo) → con la operación
+ * y la fila bloqueadas: repetición otra vez, evaluación y movimiento.
  */
 public class CargarUseCase {
 
@@ -66,6 +66,8 @@ public class CargarUseCase {
     }
 
     private RespuestaCargo cargarConBloqueo(ComandoCargo comando) {
+        // Primero la operación y después la cuenta, en el mismo orden que la reversa: sin interbloqueos
+        movimientos.bloquearOperacion(comando.idOperacion());
         Cuenta cuenta = cuentas.bloquearParaActualizar(comando.cuenta()).orElseThrow(CuentaNoEncontradaException::new);
         Optional<RespuestaCargo> repetido = repeticion(comando);
         if (repetido.isPresent()) {
@@ -89,6 +91,10 @@ public class CargarUseCase {
         List<Movimiento> previos = movimientos.porOperacion(comando.idOperacion());
         Optional<Movimiento> cargo = previos.stream().filter(m -> m.tipo() == TipoMovimiento.CARGO).findFirst();
         if (cargo.isEmpty()) {
+            if (movimientos.reversadaSinCargo(comando.idOperacion())) {
+                // La reversa llegó antes (timeout del cliente): ms-operaciones ya dio la operación por rechazada
+                throw new CargoReversadoException();
+            }
             return Optional.empty();
         }
         Movimiento m = cargo.get();

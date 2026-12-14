@@ -133,4 +133,60 @@ class CargarUseCaseTest {
                 .isInstanceOf(CargoInconsistenteException.class);
         assertThat(core.esperas).isZero();
     }
+
+    @Test
+    void cargoYReversaBloqueanLaOperacionAntesDeTocarLaCuenta() {
+        UUID x = UUID.randomUUID();
+        cargar.ejecutar(cargo(x, "0011223344", 100L));
+        reversar.ejecutar(x);
+
+        assertThat(core.operacionesBloqueadas).containsExactly(x, x);
+    }
+
+    @Test
+    void siLaReversaLlegoAntesUnCargoPosteriorEs409SinDescontar() {
+        UUID x = UUID.randomUUID();
+        assertThat(reversar.ejecutar(x).resultado()).isEqualTo(
+                cl.bancoaustral.tav.simcorecuentas.domain.ResultadoReversa.NO_APLICA);
+
+        assertThatThrownBy(() -> cargar.ejecutar(cargo(x, "0011223344", 100L)))
+                .isInstanceOf(CargoReversadoException.class);
+        assertThat(core.saldo("0011223344")).isEqualTo(2_000_000_000L);
+        assertThat(core.movimientos).isEmpty();
+    }
+
+    @Test
+    void enLaCuentaDeTimeoutUnaOperacionYaReversadaRespondeSinEsperar() {
+        UUID x = UUID.randomUUID();
+        reversar.ejecutar(x);
+
+        assertThatThrownBy(() -> cargar.ejecutar(cargo(x, "0011223347", 100L)))
+                .isInstanceOf(CargoReversadoException.class);
+        assertThat(core.esperas).isZero();
+    }
+
+    @Test
+    void carreraConElUniqueEnOtraCuentaSeReevaluaFueraDeLaTransaccionY409() {
+        UUID x = UUID.randomUUID();
+        core.carreraEnRegistrar = new cl.bancoaustral.tav.simcorecuentas.domain.Movimiento(UUID.randomUUID(),
+                "0022334455", x, TipoMovimiento.CARGO, 100L, 299_999_900L, CoreEnMemoria.RELOJ.instant());
+
+        assertThatThrownBy(() -> cargar.ejecutar(cargo(x, "0011223344", 100L)))
+                .isInstanceOf(CargoInconsistenteException.class);
+
+        assertThat(core.transacciones).isEqualTo(1);
+        assertThat(core.saldo("0011223344")).isEqualTo(2_000_000_000L);
+        assertThat(core.porOperacion(x)).singleElement().extracting(m -> m.cuentaNumero()).isEqualTo("0022334455");
+    }
+
+    @Test
+    void carreraConElUniqueEnLaMismaCuentaDevuelveElCargoGuardado() {
+        UUID x = UUID.randomUUID();
+        core.carreraEnRegistrar = new cl.bancoaustral.tav.simcorecuentas.domain.Movimiento(UUID.randomUUID(),
+                "0011223344", x, TipoMovimiento.CARGO, 100L, 1_999_999_900L, CoreEnMemoria.RELOJ.instant());
+
+        RespuestaCargo r = cargar.ejecutar(cargo(x, "0011223344", 100L));
+
+        assertThat(r).isEqualTo(new RespuestaCargo(x, ResultadoCargo.OK, 1_999_999_900L));
+    }
 }

@@ -40,7 +40,9 @@ class ReversarYConsultarCargoUseCaseTest {
         UUID y = UUID.randomUUID();
 
         assertThat(reversar.ejecutar(y)).isEqualTo(new RespuestaReversa(y, ResultadoReversa.NO_APLICA, null));
+        assertThat(reversar.ejecutar(y)).isEqualTo(new RespuestaReversa(y, ResultadoReversa.NO_APLICA, null));
         assertThat(core.movimientos).isEmpty();
+        assertThat(core.reversasSinCargo).containsExactly(y);
     }
 
     @Test

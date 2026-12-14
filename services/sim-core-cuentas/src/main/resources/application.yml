@@ -53,6 +53,10 @@ tav:
       secreto: ${JWT_INTERNO_SECRET:}
 
 logging:
+  level:
+    # El UNIQUE de idempotencia es una ruta esperada y PostgreSQL incluye la fila (cuenta completa) en el detalle
+    # de las violaciones: no se registra (hallazgo 8 de la revisión de HU-12a)
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
   pattern:
     # correlation-id propagado por el BFF (FiltroCorrelationId de tav-comun)
     correlation: "[%X{correlationId:-}] "

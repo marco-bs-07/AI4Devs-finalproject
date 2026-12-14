@@ -74,11 +74,17 @@ export function crearCatalogosClient(
       throw noDisponible(servicio, `sin respuesta (${(e as Error).name})`);
     }
     if (r.ok) {
+      let cuerpo: unknown;
       try {
-        return (await r.json()) as T;
+        cuerpo = await r.json();
       } catch {
         throw noDisponible(servicio, `HTTP ${r.status} con cuerpo que no es JSON`);
       }
+      // Los tres catálogos son listas: otra forma es un contrato roto (503, no un 500 al mapear)
+      if (!Array.isArray(cuerpo)) {
+        throw noDisponible(servicio, `HTTP ${r.status} con un cuerpo que no es una lista`);
+      }
+      return cuerpo as T;
     }
     const cuerpo = (await r.json().catch(() => null)) as Problema | null;
     if (reenviar && (r.status === 400 || r.status === 422) && cuerpo?.codigo) {
