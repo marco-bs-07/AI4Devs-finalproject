@@ -1,0 +1,145 @@
+<header class="cabecera">
+  <h1>Operaciones por liberar</h1>
+  @if (estado() === 'lista' && operaciones().length > 0) {
+    <p class="contador" aria-live="polite">Seleccionadas: {{ cantidad() }}/10</p>
+  }
+</header>
+
+@if (errorEnvio(); as error) {
+  <p role="alert" class="error">{{ error }}</p>
+}
+
+@switch (estado()) {
+  @case ('cargando') {
+    <p role="status">Cargando operaciones…</p>
+  }
+  @case ('error') {
+    <p role="alert">No se pudo cargar la bandeja. Intente nuevamente.</p>
+    <button mat-flat-button type="button" (click)="reintentar()">Reintentar</button>
+  }
+  @case ('lista') {
+    <section class="saldos" aria-labelledby="titulo-saldos">
+      <h2 id="titulo-saldos">Saldos disponibles</h2>
+      @if (saldos(); as lista) {
+        @if (lista.length === 0) {
+          <p>La empresa no tiene cuentas corrientes</p>
+        } @else {
+          <ul>
+            @for (s of lista; track s.cuenta) {
+              <li>
+                <span class="cuenta">{{ s.cuenta | cuenta }}</span>
+                <span class="monto">{{ formatearMonto(s.saldo) }}</span>
+                @if (s.bloqueada) {
+                  <span class="bloqueada">Bloqueada</span>
+                }
+              </li>
+            }
+          </ul>
+        }
+      } @else {
+        <p class="aviso">Saldos no disponibles</p>
+      }
+    </section>
+
+    @if (corteHorario()) {
+      <p role="alert" class="corte">
+        Después de las 16:00 solo se pueden liberar operaciones con fecha de curse futura
+      </p>
+    }
+
+    @if (operaciones().length === 0) {
+      <p class="vacia">No hay operaciones por liberar</p>
+    } @else {
+      <table class="bandeja">
+        <thead>
+          <tr>
+            <th scope="col"><span class="oculto">Seleccionar</span></th>
+            <th scope="col">N° Op.</th>
+            <th scope="col">Cuenta cargo</th>
+            <th scope="col">Beneficiario</th>
+            <th scope="col">Banco</th>
+            <th scope="col" class="numero">Monto</th>
+            <th scope="col">Curse</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (op of operaciones(); track op.id) {
+            <tr [class.marcada]="seleccionada(op.id)" [class.deshabilitada]="!op.liberableAhora">
+              <td>
+                <mat-checkbox
+                  [checked]="seleccionada(op.id)"
+                  [disabled]="!op.liberableAhora"
+                  (change)="
+                    alternar(op, $event.checked); $event.source.checked = seleccionada(op.id)
+                  "
+                  [aria-label]="'Seleccionar operación ' + op.numero"
+                />
+              </td>
+              <td>{{ op.numero }}</td>
+              <td>{{ op.cuentaCargo | cuenta }}</td>
+              <td>{{ op.nombreBeneficiario }}</td>
+              <td>{{ op.bancoAbonoNombre }}</td>
+              <td class="numero">{{ formatearMonto(op.monto) }}</td>
+              <td>{{ formatearFecha(op.fechaCurse) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (avisoMaximo()) {
+        <p role="alert" class="aviso">Máximo 10 operaciones por lote</p>
+      }
+      <div class="acciones">
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="cantidad() === 0"
+          (click)="abrirConfirmacion()"
+        >
+          Liberar seleccionadas
+        </button>
+      </div>
+    }
+  }
+}
+
+@if (confirmando()) {
+  <div class="fondo">
+    <div class="dialogo" role="dialog" aria-modal="true" aria-labelledby="titulo-confirmar">
+      <h2 id="titulo-confirmar">Confirmar liberación</h2>
+      <p>
+        Va a liberar {{ cantidad() }} {{ cantidad() === 1 ? 'operación' : 'operaciones' }} por un
+        total de {{ total() }}
+      </p>
+      <div class="acciones">
+        <button mat-button type="button" (click)="cancelar()" [disabled]="enviando()">
+          Cancelar
+        </button>
+        <button mat-flat-button type="button" (click)="liberar()" [disabled]="enviando()">
+          Liberar
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (resultados(); as lista) {
+  <div class="fondo">
+    <div class="dialogo" role="dialog" aria-modal="true" aria-labelledby="titulo-resultado">
+      <h2 id="titulo-resultado">Resultado de la liberación</h2>
+      <ul class="resultados">
+        @for (r of lista; track r.operacionId) {
+          <li [class]="r.resultado">
+            <span class="icono" aria-hidden="true">{{
+              r.resultado === 'LIBERADA' ? '✔' : '✖'
+            }}</span>
+            <span class="num">{{ numeroDe(r) }}</span>
+            <span>{{ describir(r) }}</span>
+          </li>
+        }
+      </ul>
+      <div class="acciones">
+        <button mat-flat-button type="button" (click)="aceptarResultado()">Aceptar</button>
+      </div>
+    </div>
+  </div>
+}

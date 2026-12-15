@@ -29,8 +29,8 @@ export const routes: Routes = [
       {
         path: 'liberacion',
         canActivate: [funcionalidadGuard('LIBERAR')],
-        loadComponent: enConstruccion,
-        data: { titulo: 'Liberar operaciones' },
+        loadComponent: () =>
+          import('./features/liberacion/bandeja-liberacion').then((m) => m.BandejaLiberacion),
       },
       {
         path: 'consulta',
