@@ -335,6 +335,21 @@ Sobre el pull request, me dice que no puedo aprobar el pr ya que no se permite q
 **Resultado:** el asistente explicó que GitHub no permite aprobar un PR propio y propuso dejar la revisión como **Comment** y mergear con "Create a merge commit". Lo agregó a la fase 7 de la skill `implementar-hu`, junto con el cierre manual del issue: `Closes #n` no cierra el issue si el PR va contra una rama distinta de `main`.
 **Criterio humano:** Marco mantuvo la regla de que solo él hace el merge (el agente nunca mergea) y desde entonces revisa todos los PR como comentario.
 
+**Prompt 3:** un aviso de GitHub Actions en rojo después de los merges de la entrega 2.
+
+```text
+luego de los commit y despliegues, me legó un correo con los action de github, y uno de los servicios estaba con error (ms-operaciones).
+Te dejo el link directo del action, necesito que lo revises y me digas de que se trata.
+https://github.com/marco-bs-07/AI4Devs-finalproject/actions/runs/49207666840
+```
+
+**Resultado:**
+- El asistente leyó los logs con `gh run view`. El job no había llegado a compilar: falló la descarga de Maven desde Maven Central, y lo mismo había pasado en el merge del PR #18.
+- Con la aprobación de Marco, relanzó el job, que quedó en verde, y abrió el PR #21 para hacer el CI más robusto.
+- Al ejecutar ese PR aparecieron la causa de fondo (429 Too Many Requests por una caché incompleta compartida entre los jobs) y una bomba de tiempo en 2 tests del BFF. Las dos se corrigieron, con dos pasadas del agente `revisor-adversarial`.
+
+**Criterio humano:** Marco detectó el fallo por el correo de GitHub: el asistente había declarado cerrada la entrega 2 mirando el CI de los PR, no el de los push a la rama de la entrega. Pidió el diagnóstico antes de empezar la entrega final, y decidió relanzar el job y dejar la corrección para la rama de la entrega final, sin tocar la rama de la entrega 2.
+
 ---
 
 ### 8. Etapa de desarrollo
