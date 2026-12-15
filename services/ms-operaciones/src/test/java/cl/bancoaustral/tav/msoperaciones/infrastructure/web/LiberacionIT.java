@@ -200,6 +200,7 @@ class LiberacionIT extends BaseOperacionesIT {
         assertThat(r.get("resultado").asText()).isEqualTo("RECHAZADA");
         assertThat(r.get("codigoError").asText()).isEqualTo("TIMEOUT_CORE");
         assertThat(r.get("estadoCargo").asText()).isEqualTo("EN_PROCESO");
+        assertThat(r.get("mensaje").asText()).isEqualTo("Resultado del cargo en verificación, no reintente");
         assertThat(fila(op)).containsEntry("estado", "RECHAZADA").containsEntry("estado_cargo", "EN_PROCESO")
                 .containsEntry("motivo_rechazo", "TIMEOUT_CORE");
         assertThat(llamadasACargos()).isEqualTo(1);
@@ -278,6 +279,10 @@ class LiberacionIT extends BaseOperacionesIT {
 
         assertThat(resultado(respuesta, 0).get("codigoError").asText()).isEqualTo("SERVICIO_NO_DISPONIBLE");
         assertThat(resultado(respuesta, 1).get("codigoError").asText()).isEqualTo("SERVICIO_NO_DISPONIBLE");
+        assertThat(resultado(respuesta, 0).get("mensaje").asText())
+                .isEqualTo("No se pudo procesar la liberación; intente nuevamente");
+        assertThat(resultado(respuesta, 1).get("mensaje").asText())
+                .isEqualTo("Resultado del cargo en verificación, no reintente");
         // 404: vuelve a SIN_CARGO y puede reintentarse; 409 inconsistente: queda EN_PROCESO para la conciliación (S3)
         assertThat(fila(noEncontrada)).containsEntry("estado", "FIRMADA").containsEntry("estado_cargo", "SIN_CARGO");
         assertThat(fila(inconsistente)).containsEntry("estado", "FIRMADA")

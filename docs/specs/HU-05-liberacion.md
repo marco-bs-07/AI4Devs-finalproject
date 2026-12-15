@@ -148,6 +148,8 @@ Mensajes por operación:
 | `TIMEOUT_CORE` | "El core no confirmó el cargo; se instruyó su reversa" (cubre el timeout y las otras respuestas inciertas) |
 | `SERVICIO_NO_DISPONIBLE` | "No se pudo procesar la liberación; intente nuevamente" |
 
+**Cargo indeterminado** (decisión de Marco en la revisión del PR, 2026-12-15): si el resultado es `SERVICIO_NO_DISPONIBLE` o `TIMEOUT_CORE` y la operación quedó con el cargo `EN_PROCESO` (la reversa falló, 409 `CARGO_INCONSISTENTE` o la base cayó después del cargo), el código se mantiene y el mensaje es "Resultado del cargo en verificación, no reintente". El cargo pudo aplicarse y la operación sale de la bandeja hasta la conciliación.
+
 ## Plan de tests
 | Criterio / regla | Nivel | Test |
 |---|---|---|

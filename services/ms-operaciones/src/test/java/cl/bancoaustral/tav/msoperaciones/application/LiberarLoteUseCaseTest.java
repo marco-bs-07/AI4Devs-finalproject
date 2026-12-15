@@ -389,6 +389,8 @@ class LiberarLoteUseCaseTest {
         assertThat(r.codigoError()).isEqualTo(CodigoRechazoLiberacion.TIMEOUT_CORE);
         assertThat(r.estado()).isEqualTo(EstadoOperacion.RECHAZADA);
         assertThat(r.estadoCargo()).isEqualTo(EstadoCargo.EN_PROCESO);
+        // Cargo indeterminado: no se dice "se instruyó su reversa" ni se invita a reintentar
+        assertThat(r.mensaje()).isEqualTo("Resultado del cargo en verificación, no reintente");
         assertThat(core.cargos).hasSize(1);
         assertThat(core.reversas).hasSize(1);
         assertThat(repo.actual(op).estadoCargo()).isEqualTo(EstadoCargo.EN_PROCESO);
@@ -428,6 +430,8 @@ class LiberarLoteUseCaseTest {
         assertThat(r.codigoError()).isEqualTo(CodigoRechazoLiberacion.SERVICIO_NO_DISPONIBLE);
         assertThat(r.estado()).isEqualTo(EstadoOperacion.FIRMADA);
         assertThat(r.estadoCargo()).isEqualTo(EstadoCargo.SIN_CARGO);
+        // Vuelve a la bandeja: conserva el mensaje que invita a reintentar
+        assertThat(r.mensaje()).isEqualTo(CodigoRechazoLiberacion.SERVICIO_NO_DISPONIBLE.mensaje());
         assertThat(repo.actual(op).estadoCargo()).isEqualTo(EstadoCargo.SIN_CARGO);
         assertThat(core.reversas).isEmpty();
     }
@@ -441,6 +445,7 @@ class LiberarLoteUseCaseTest {
 
         assertThat(r.codigoError()).isEqualTo(CodigoRechazoLiberacion.SERVICIO_NO_DISPONIBLE);
         assertThat(r.estadoCargo()).isEqualTo(EstadoCargo.EN_PROCESO);
+        assertThat(r.mensaje()).isEqualTo(ResultadoLiberacionOperacion.MENSAJE_CARGO_EN_VERIFICACION);
         assertThat(repo.actual(op).estadoCargo()).isEqualTo(EstadoCargo.EN_PROCESO);
         assertThat(core.reversas).isEmpty();
     }
@@ -588,6 +593,7 @@ class LiberarLoteUseCaseTest {
 
         assertThat(r.codigoError()).isEqualTo(CodigoRechazoLiberacion.SERVICIO_NO_DISPONIBLE);
         assertThat(r.estadoCargo()).isEqualTo(EstadoCargo.EN_PROCESO);
+        assertThat(r.mensaje()).isEqualTo(ResultadoLiberacionOperacion.MENSAJE_CARGO_EN_VERIFICACION);
         assertThat(repo.actual(op).estadoCargo()).isEqualTo(EstadoCargo.EN_PROCESO);
         assertThat(core.cargos).hasSize(1);
         assertThat(core.reversas).isEmpty();

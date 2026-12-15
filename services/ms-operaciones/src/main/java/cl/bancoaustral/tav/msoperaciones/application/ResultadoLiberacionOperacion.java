@@ -26,10 +26,19 @@ public record ResultadoLiberacionOperacion(UUID operacionId, Long numero, Result
                 operacion.estado(), operacion.estadoCargo(), operacion.datos().fechaCurse().valor(), null, null);
     }
 
+    /**
+     * Mensaje cuando el cargo quedó indeterminado (EN_PROCESO): el cargo pudo aplicarse y la operación sale de la
+     * bandeja hasta la conciliación, así que no se invita a reintentar (decisión de Marco en la revisión del PR).
+     */
+    public static final String MENSAJE_CARGO_EN_VERIFICACION = "Resultado del cargo en verificación, no reintente";
+
     static ResultadoLiberacionOperacion rechazada(Operacion operacion, RechazoLiberacion rechazo) {
+        boolean cargoIndeterminado = operacion.estadoCargo() == EstadoCargo.EN_PROCESO
+                && (rechazo.codigo() == CodigoRechazoLiberacion.SERVICIO_NO_DISPONIBLE
+                        || rechazo.codigo() == CodigoRechazoLiberacion.TIMEOUT_CORE);
         return new ResultadoLiberacionOperacion(operacion.id(), operacion.numero(), Resultado.RECHAZADA,
                 operacion.estado(), operacion.estadoCargo(), operacion.datos().fechaCurse().valor(), rechazo.codigo(),
-                rechazo.mensaje());
+                cargoIndeterminado ? MENSAJE_CARGO_EN_VERIFICACION : rechazo.mensaje());
     }
 
     static ResultadoLiberacionOperacion sinOperacion(UUID id, CodigoRechazoLiberacion codigo) {
