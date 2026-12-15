@@ -50,9 +50,11 @@ tav:
     # statement_timeout por sentencia, solo en la transacción del registro (SET LOCAL)
     timeout-sentencia: 1s
   firma:
-    # Pasado este plazo desde el inicio del lote ya no se llama al simulador: las operaciones restantes se rechazan
-    # con SERVICIO_NO_DISPONIBLE. Peor caso: 5 s + 2 s (una evaluación) + base = menos que los 10 s del BFF.
-    presupuesto: 5s
+    # Se revisa antes de cada operación del lote y de cada reintento. Pasado el plazo, las restantes se rechazan con
+    # SERVICIO_NO_DISPONIBLE sin tocar la base ni el simulador. Peor caso: 2 s + una operación en curso (lectura 2 s
+    # con el pool agotado + simulador 3 s, conexión 1 s y lectura 2 s + guardado 2 s) = 9 s, menos que los 10 s del
+    # BFF (TIMEOUT_OPERACIONES_MS). Un lote sano de 10 tarda menos de 2 s (FirmaIT).
+    presupuesto: 2s
   # Servicios que consultan el registro (HU-03) y la firma (HU-04). Timeouts: connect 1 s, read 2 s (readme §2.1).
   servicios:
     timeout-conexion: 1s

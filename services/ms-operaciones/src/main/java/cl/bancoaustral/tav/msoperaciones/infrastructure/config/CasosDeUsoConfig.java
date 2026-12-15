@@ -28,7 +28,7 @@ public class CasosDeUsoConfig {
 
     @Bean
     FirmarLoteUseCase firmarLoteUseCase(FirmaRepositoryPort firmas, PoderesPort poderes, Clock reloj,
-            @Value("${tav.firma.presupuesto:5s}") Duration presupuesto) {
+            @Value("${tav.firma.presupuesto:2s}") Duration presupuesto) {
         return new FirmarLoteUseCase(firmas, poderes, reloj, presupuesto);
     }
 

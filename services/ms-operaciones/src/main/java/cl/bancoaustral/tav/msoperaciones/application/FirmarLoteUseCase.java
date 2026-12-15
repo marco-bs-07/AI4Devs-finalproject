@@ -35,17 +35,19 @@ import org.slf4j.LoggerFactory;
  *       se evalúa con el firmante nuevo.</li>
  * </ol>
  * Todo rechazo de una operación existente queda en el historial como FIRMA_RECHAZADA (decisión 4). Si el simulador
- * no responde, las operaciones siguientes ya no lo llaman (un lote de 10 no suma 10 timeouts). Lo mismo cuando se
- * agota el presupuesto de tiempo del lote (simulador lento que sí responde): las restantes se rechazan con
- * SERVICIO_NO_DISPONIBLE sin llamarlo, antes de que el BFF corte la petición. Cualquier otra falla de
- * infraestructura (base, pool) solo afecta a la operación en la que ocurre (RN-14).
+ * no responde, las operaciones siguientes ya no lo llaman (un lote de 10 no suma 10 timeouts).
+ * <p>Presupuesto del lote: antes de cada operación (y de cada reintento) se revisa el tiempo transcurrido. Si se
+ * agotó (simulador lento que sí responde, base o pool lentos), la operación se rechaza con SERVICIO_NO_DISPONIBLE
+ * sin tocar la base ni el simulador, para responder antes de que el BFF corte la petición.
+ * <p>Cualquier otra falla de infraestructura solo afecta a la operación en la que ocurre (RN-14). Si falla el
+ * registro del rechazo en el historial, se responde igual con el código de negocio.
  */
 public class FirmarLoteUseCase {
 
     public static final String FUNCIONALIDAD = "FIRMAR";
     public static final int MAXIMO_LOTE = 10;
     /** Por debajo del timeout del BFF hacia ms-operaciones (10 s). */
-    public static final Duration PRESUPUESTO_POR_DEFECTO = Duration.ofSeconds(5);
+    public static final Duration PRESUPUESTO_POR_DEFECTO = Duration.ofSeconds(2);
 
     private static final Logger LOG = LoggerFactory.getLogger(FirmarLoteUseCase.class);
 
@@ -82,10 +84,11 @@ public class FirmarLoteUseCase {
         List<ResultadoFirmaOperacion> resultados = new ArrayList<>();
         for (UUID id : operacionIds) {
             lote.leida = null;
+            lote.guardando = false;
             try {
                 resultados.add(firmarUna(solicitante, id, lote));
             } catch (RuntimeException e) {
-                resultados.add(fallaDeInfraestructura(solicitante, id, lote.leida, e));
+                resultados.add(fallaDeInfraestructura(solicitante, id, lote, e));
             }
         }
         return ResultadoLoteFirma.de(resultados);
@@ -107,40 +110,58 @@ public class FirmarLoteUseCase {
         boolean simuladorCaido;
         /** La última lectura de la operación en curso, para informar una falla de infraestructura. */
         Operacion leida;
+        /** La falla ocurrió al guardar la firma: el resultado es incierto y no se registra FIRMA_RECHAZADA. */
+        boolean guardando;
 
         EstadoLote(Instant inicio) {
             this.inicio = inicio;
         }
     }
 
-    private boolean sinSimulador(EstadoLote lote) {
-        return lote.simuladorCaido || Duration.between(lote.inicio, reloj.instant()).compareTo(presupuesto) > 0;
+    private boolean presupuestoAgotado(EstadoLote lote) {
+        return Duration.between(lote.inicio, reloj.instant()).compareTo(presupuesto) > 0;
     }
 
     /**
-     * RN-14: la falla afecta solo a esta operación. Se intenta dejar el rechazo en el historial; si eso también
-     * falla, se responde igual.
+     * RN-14: la falla afecta solo a esta operación. Si ocurrió al guardar la firma, el commit pudo haberse aplicado:
+     * no se registra FIRMA_RECHAZADA y se informa el estado releído, si se puede leer.
      */
-    private ResultadoFirmaOperacion fallaDeInfraestructura(SolicitanteFirma solicitante, UUID id, Operacion leida,
+    private ResultadoFirmaOperacion fallaDeInfraestructura(SolicitanteFirma solicitante, UUID id, EstadoLote lote,
             RuntimeException causa) {
         LOG.error("Falla de infraestructura al firmar la operación {}", id, causa);
         var rechazo = RechazoFirma.de(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
+        Operacion leida = lote.leida;
         if (leida == null) {
-            return new ResultadoFirmaOperacion(id, null, Resultado.RECHAZADA, null, null, rechazo.codigo(),
-                    rechazo.mensaje());
+            return sinOperacion(id, rechazo);
         }
-        try {
-            repositorio.registrarEvento(
-                    leida.eventoFirmaRechazada(solicitante.usuarioId(), rechazo.codigo(), reloj.instant()));
-        } catch (RuntimeException e) {
-            LOG.warn("No se pudo registrar el rechazo de la operación {} en el historial", id, e);
+        if (lote.guardando) {
+            try {
+                leida = repositorio.buscar(id, solicitante.empresaId()).map(OperacionConFirmas::operacion)
+                        .orElse(leida);
+            } catch (RuntimeException e) {
+                LOG.warn("No se pudo releer la operación {} tras la falla al guardar", id, e);
+            }
+            return new ResultadoFirmaOperacion(id, leida.numero(), Resultado.RECHAZADA, leida.estado(), null,
+                    rechazo.codigo(), rechazo.mensaje());
         }
-        return new ResultadoFirmaOperacion(id, leida.numero(), Resultado.RECHAZADA, leida.estado(), null,
-                rechazo.codigo(), rechazo.mensaje());
+        return rechazar(leida, solicitante, rechazo);
+    }
+
+    private static ResultadoFirmaOperacion sinOperacion(UUID id, RechazoFirma rechazo) {
+        return new ResultadoFirmaOperacion(id, null, Resultado.RECHAZADA, null, null, rechazo.codigo(),
+                rechazo.mensaje());
     }
 
     private ResultadoFirmaOperacion firmarUna(SolicitanteFirma solicitante, UUID id, EstadoLote lote) {
         for (int intento = 0; intento < 2; intento++) {
+            if (presupuestoAgotado(lote)) {
+                // Sin tocar la base: informa lo último leído (en un reintento) o solo el id
+                var rechazo = RechazoFirma.de(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
+                Operacion previa = lote.leida;
+                return previa == null ? sinOperacion(id, rechazo)
+                        : new ResultadoFirmaOperacion(id, previa.numero(), Resultado.RECHAZADA, previa.estado(), null,
+                                rechazo.codigo(), rechazo.mensaje());
+            }
             Optional<OperacionConFirmas> leida = repositorio.buscar(id, solicitante.empresaId());
             if (leida.isEmpty()) {
                 var rechazo = RechazoFirma.de(CodigoRechazoFirma.OPERACION_NO_ENCONTRADA);
@@ -155,7 +176,7 @@ public class FirmarLoteUseCase {
             if (local.isPresent()) {
                 return rechazar(operacion, solicitante, local.get());
             }
-            if (sinSimulador(lote)) {
+            if (lote.simuladorCaido) {
                 return rechazar(operacion, solicitante, RechazoFirma.de(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE));
             }
 
@@ -175,15 +196,18 @@ public class FirmarLoteUseCase {
 
             var aceptada = operacion.firmar(solicitante.firmante(), evaluacion, reloj.instant());
             try {
+                lote.guardando = true;
                 repositorio.guardarFirma(aceptada, operacion.version());
             } catch (ConflictoDeVersionException e) {
+                lote.guardando = false;
                 continue; // otra firma la cambió: se relee y se vuelve a evaluar con los firmantes nuevos
             } catch (FirmaDuplicadaException e) {
+                lote.guardando = false;
                 // Otra petición del mismo usuario ganó la carrera: se informa el estado actual, no el leído
-                Operacion actual = repositorio.buscar(id, solicitante.empresaId())
-                        .map(OperacionConFirmas::operacion).orElse(operacion);
-                return rechazar(actual, solicitante, RechazoFirma.de(CodigoRechazoFirma.FIRMA_DUPLICADA));
+                return rechazar(releer(id, solicitante, operacion), solicitante,
+                        RechazoFirma.de(CodigoRechazoFirma.FIRMA_DUPLICADA));
             }
+            lote.guardando = false;
             Operacion firmada = aceptada.operacion();
             boolean completa = evaluacion.resultado() == ResultadoEvaluacion.FIRMA_COMPLETA;
             return new ResultadoFirmaOperacion(id, firmada.numero(),
@@ -198,9 +222,25 @@ public class FirmarLoteUseCase {
                         CodigoRechazoFirma.OPERACION_NO_ENCONTRADA.mensaje()));
     }
 
+    private Operacion releer(UUID id, SolicitanteFirma solicitante, Operacion porDefecto) {
+        try {
+            return repositorio.buscar(id, solicitante.empresaId()).map(OperacionConFirmas::operacion)
+                    .orElse(porDefecto);
+        } catch (RuntimeException e) {
+            LOG.warn("No se pudo releer la operación {}", id, e);
+            return porDefecto;
+        }
+    }
+
+    /** El código de negocio se informa aunque falle el registro en el historial. */
     private ResultadoFirmaOperacion rechazar(Operacion operacion, SolicitanteFirma solicitante, RechazoFirma rechazo) {
-        repositorio.registrarEvento(
-                operacion.eventoFirmaRechazada(solicitante.usuarioId(), rechazo.codigo(), reloj.instant()));
+        try {
+            repositorio.registrarEvento(
+                    operacion.eventoFirmaRechazada(solicitante.usuarioId(), rechazo.codigo(), reloj.instant()));
+        } catch (RuntimeException e) {
+            LOG.warn("No se pudo registrar el rechazo {} de la operación {} en el historial", rechazo.codigo(),
+                    operacion.id(), e);
+        }
         return new ResultadoFirmaOperacion(operacion.id(), operacion.numero(), Resultado.RECHAZADA,
                 operacion.estado(), null, rechazo.codigo(), rechazo.mensaje());
     }

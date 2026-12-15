@@ -1518,11 +1518,14 @@ components:
         rechazadas: { type: integer }
     ResultadoBase:
       type: object
-      required: [operacionId, resultado, estado]
+      required: [operacionId, resultado]
       properties:
         operacionId: { type: string, format: uuid }
-        numero: { type: integer, format: int64 }
-        estado: { $ref: '#/components/schemas/EstadoOperacion' }
+        numero: { type: integer, format: int64, nullable: true, description: 'null si la operación no existe, es de otra empresa o no se pudo leer' }
+        estado:
+          allOf: [{ $ref: '#/components/schemas/EstadoOperacion' }]
+          nullable: true
+          description: null en los mismos casos que numero
         codigoError:
           type: string
           nullable: true
@@ -1651,7 +1654,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | `FIRMA_DUPLICADA` | por operación | El usuario ya firmó la operación |
 | `OPERACION_NO_ENCONTRADA` | por operación | El ID no existe o no pertenece a la empresa activa |
 | `ESTADO_INVALIDO` | por operación / 409 | La operación no está en un estado que admita la acción |
-| `SERVICIO_NO_DISPONIBLE` | por operación | sim-firmas-poderes no responde; la operación no cambia de estado |
+| `SERVICIO_NO_DISPONIBLE` | por operación | sim-firmas-poderes o la base no responden, o se agotó el presupuesto de 2 s del lote; la operación no cambia de estado (si no se pudo leer, `numero` y `estado` van en null) |
 | `CORTE_HORARIO` | por operación | Liberación de una operación del día después de las 16:00 |
 | `SALDO_INSUFICIENTE` | por operación | El core rechaza por saldo |
 | `CUENTA_BLOQUEADA` | por operación | El core rechaza por bloqueo |
@@ -1858,6 +1861,8 @@ Característica: Firma de operaciones
 - La bandeja muestra las operaciones REGISTRADA y FIRMA_PARCIAL de la empresa activa que todavía se pueden firmar, sin filtrar por los poderes del usuario (los evalúa sim-firmas-poderes al firmar; confirmado por Marco en la revisión). Las que **ya firmó no aparecen** (decisión de Marco, spec HU-04), ni las vencidas o las de hoy desde las 16:00 (F3).
 - Cada operación del lote se procesa en su propia transacción, con bloqueo optimista (la versión va en el `UPDATE`). Si hay conflicto de concurrencia, se reintenta una vez releyendo las firmas; si vuelve a fallar → `ESTADO_INVALIDO`.
 - Si el simulador de poderes no responde, esa operación y las siguientes del lote responden `SERVICIO_NO_DISPONIBLE` sin volver a llamarlo (salvo las que ya fallan por una validación local).
+- El lote tiene un presupuesto de **2 s** (`tav.firma.presupuesto`), que se revisa antes de cada operación. Pasado ese plazo, las restantes responden `SERVICIO_NO_DISPONIBLE` sin tocar la base ni el simulador, para responder antes de que el BFF corte a los 10 s y no informar un error de algo que sí se firmó.
+- Una falla de la base en una operación solo rechaza esa operación (RN-14); el lote responde 200 igual. Si la falla ocurre al guardar la firma, no se registra `FIRMA_RECHAZADA` y se informa el estado releído.
 - Las firmas rechazadas se guardan en el historial como `FIRMA_RECHAZADA`, con el motivo.
 
 **Definition of Done:** algoritmo de evaluación cubierto al 100 % por tests unitarios con la tabla de casos anterior, test de contrato con sim-firmas-poderes, e2e de firma conjunta y revisión de código aprobada.

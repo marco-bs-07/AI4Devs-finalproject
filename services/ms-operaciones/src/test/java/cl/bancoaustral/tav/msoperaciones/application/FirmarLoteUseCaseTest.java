@@ -469,14 +469,9 @@ class FirmarLoteUseCaseTest {
         assertThat(lote.resultados().get(1).resultado()).isEqualTo(Resultado.FIRMA_COMPLETA);
     }
 
-    /** Reloj que avanza un paso cada vez que se consulta. */
-    static final class RelojQueAvanza extends Clock {
+    /** Reloj manual: solo avanza cuando el simulador falso "tarda". */
+    static final class RelojManual extends Clock {
         java.time.Instant ahora = RELOJ.instant();
-        final java.time.Duration paso;
-
-        RelojQueAvanza(java.time.Duration paso) {
-            this.paso = paso;
-        }
 
         @Override
         public ZoneId getZone() {
@@ -490,30 +485,97 @@ class FirmarLoteUseCaseTest {
 
         @Override
         public java.time.Instant instant() {
-            var actual = ahora;
-            ahora = ahora.plus(paso);
-            return actual;
+            return ahora;
         }
     }
 
+    /** El simulador tarda {@code latencia} en cada evaluación. */
+    static PoderesEnMemoria simuladorLento(RelojManual reloj, java.time.Duration latencia) {
+        return new PoderesEnMemoria() {
+            @Override
+            public EvaluacionPoderes evaluarFirma(String cuenta, long monto, Rut firmante, List<Rut> previos) {
+                reloj.ahora = reloj.ahora.plus(latencia);
+                return super.evaluarFirma(cuenta, monto, firmante, previos);
+            }
+        };
+    }
+
     @Test
-    void agotadoElPresupuestoDelLoteYaNoSeLlamaAlSimulador() {
+    void agotadoElPresupuestoDelLoteYaNoSeLlamaAlSimuladorNiALaBase() {
         var ops = IntStream.range(0, 10).mapToObj(i -> repo.agregar(10_000_000)).toList();
-        // Cada consulta del reloj avanza 1 s: un simulador lento que sí responde
-        var lento = new FirmarLoteUseCase(repo, poderes, new RelojQueAvanza(java.time.Duration.ofSeconds(1)),
-                java.time.Duration.ofSeconds(5));
+        var reloj = new RelojManual();
+        var lento = simuladorLento(reloj, java.time.Duration.ofMillis(700));
+        var eventosAntes = repo.eventos.size();
 
-        var lote = lento.ejecutar(BRUNO, ops.stream().map(Operacion::id).toList());
+        // 0 → 0,7 → 1,4 → 2,1 s: la cuarta ya empieza fuera del presupuesto de 2 s
+        var lote = new FirmarLoteUseCase(repo, lento, reloj, java.time.Duration.ofSeconds(2))
+                .ejecutar(BRUNO, ops.stream().map(Operacion::id).toList());
 
-        assertThat(lote.resultados().getFirst().resultado()).isEqualTo(Resultado.FIRMA_COMPLETA);
-        assertThat(lote.resultados().getLast().codigoError()).isEqualTo(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
-        assertThat(poderes.llamadas).isLessThan(10).isPositive();
-        var rechazadas = lote.resultados().stream().filter(r -> r.resultado() == Resultado.RECHAZADA).toList();
-        assertThat(rechazadas).allSatisfy(r -> {
+        assertThat(lote.resultados()).extracting(ResultadoFirmaOperacion::resultado).containsExactly(
+                Resultado.FIRMA_COMPLETA, Resultado.FIRMA_COMPLETA, Resultado.FIRMA_COMPLETA, Resultado.RECHAZADA,
+                Resultado.RECHAZADA, Resultado.RECHAZADA, Resultado.RECHAZADA, Resultado.RECHAZADA,
+                Resultado.RECHAZADA, Resultado.RECHAZADA);
+        assertThat(lote.resultados().subList(3, 10)).allSatisfy(r -> {
             assertThat(r.codigoError()).isEqualTo(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
-            assertThat(r.estado()).isEqualTo(EstadoOperacion.REGISTRADA);
+            assertThat(r.numero()).isNull();
         });
-        assertThat(lote.exitosas() + lote.rechazadas()).isEqualTo(10);
+        assertThat(lento.llamadas).isEqualTo(3);
+        assertThat(repo.eventos.size() - eventosAntes).isEqualTo(3); // solo los 3 eventos FIRMA
+        assertThat(estadoDe(ops.get(3))).isEqualTo(EstadoOperacion.REGISTRADA);
+    }
+
+    @Test
+    void elReintentoPorConflictoTambienRespetaElPresupuesto() {
+        var op = repo.agregar(10_000_000);
+        var reloj = new RelojManual();
+        var lento = simuladorLento(reloj, java.time.Duration.ofSeconds(3));
+        repo.antesDeGuardar = () -> {
+            repo.antesDeGuardar = () -> {};
+            var o = repo.operaciones.get(op.id());
+            repo.operaciones.put(op.id(), withVersion(o));
+        };
+
+        var r = new FirmarLoteUseCase(repo, lento, reloj, java.time.Duration.ofSeconds(2))
+                .ejecutar(BRUNO, List.of(op.id())).resultados().getFirst();
+
+        assertThat(r.codigoError()).isEqualTo(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
+        assertThat(r.numero()).isEqualTo(op.numero());
+        assertThat(lento.llamadas).isEqualTo(1);
+    }
+
+    @Test
+    void siFallaElHistorialSeConservaElCodigoDeNegocio() {
+        var falla = new RepositorioEnMemoria() {
+            @Override
+            public void registrarEvento(EventoHistorial evento) {
+                throw new IllegalStateException("statement_timeout");
+            }
+        };
+        var op = falla.agregar(10_000_000);
+
+        var r = new FirmarLoteUseCase(falla, poderes, RELOJ).ejecutar(FELIPE, List.of(op.id())).resultados()
+                .getFirst();
+
+        assertThat(r.codigoError()).isEqualTo(CodigoRechazoFirma.SIN_PODERES);
+    }
+
+    @Test
+    void unaFallaAlGuardarNoRegistraFirmaRechazadaEInformaElEstadoReleido() {
+        var falla = new RepositorioEnMemoria() {
+            @Override
+            public void guardarFirma(FirmaAceptada firma, int versionLeida) {
+                super.guardarFirma(firma, versionLeida); // el commit llegó a la base...
+                throw new IllegalStateException("conexión cortada antes del ack"); // ...pero no el ack
+            }
+        };
+        var op = falla.agregar(10_000_000);
+
+        var r = new FirmarLoteUseCase(falla, poderes, RELOJ).ejecutar(BRUNO, List.of(op.id())).resultados()
+                .getFirst();
+
+        assertThat(r.codigoError()).isEqualTo(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
+        assertThat(r.estado()).isEqualTo(EstadoOperacion.FIRMADA);
+        assertThat(falla.eventos).extracting(EventoHistorial::evento).doesNotContain(TipoEvento.FIRMA_RECHAZADA);
     }
 
     @Test
