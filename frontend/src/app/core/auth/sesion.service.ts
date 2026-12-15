@@ -14,6 +14,8 @@ export class SesionService {
 
   readonly sesion = this.estado.asReadonly();
   readonly autenticado = computed(() => this.estado() !== null);
+  /** APODERADO en la empresa activa (HU-10: token virtual; RN-08: firma). */
+  readonly esApoderado = computed(() => this.estado()?.empresaActiva.tipo === 'APODERADO');
 
   /** Al arrancar la app: recupera la sesión vigente, si la hay (401 → sin sesión). */
   async cargar(): Promise<void> {

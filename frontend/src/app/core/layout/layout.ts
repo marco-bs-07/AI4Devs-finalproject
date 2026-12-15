@@ -27,8 +27,8 @@ export class Layout {
 
   protected readonly sesion = this.sesionService.sesion;
   protected readonly opciones = computed(() => {
-    const funcionalidades = this.sesion()?.empresaActiva.funcionalidades ?? [];
-    return OPCIONES_MENU.filter((o) => funcionalidades.includes(o.funcionalidad));
+    const empresa = this.sesion()?.empresaActiva;
+    return empresa ? OPCIONES_MENU.filter((o) => o.visible(empresa)) : [];
   });
 
   protected async cerrarSesion(): Promise<void> {
