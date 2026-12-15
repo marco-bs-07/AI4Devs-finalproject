@@ -39,6 +39,7 @@ const app = crearApp({
     firmador,
     config.TIMEOUT_OPERACIONES_MS,
     correlationIdActual,
+    config.TIMEOUT_LIBERACION_MS,
   ),
   gestorSesion: crearGestorSesion(config.JWT_SESION_SECRET, reloj, config.COOKIE_SECURE),
   reloj,

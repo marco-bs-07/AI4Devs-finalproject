@@ -29,4 +29,15 @@ describe('cargarConfig', () => {
   it('COOKIE_SECURE=true activa la cookie Secure', () => {
     expect(cargarConfig({ ...base, COOKIE_SECURE: 'true' }).COOKIE_SECURE).toBe(true);
   });
+
+  it('la liberación tiene su propio timeout: 20 s por defecto (spec HU-05, T1)', () => {
+    expect(cargarConfig(base).TIMEOUT_LIBERACION_MS).toBe(20000);
+    expect(cargarConfig(base).TIMEOUT_OPERACIONES_MS).toBe(10000);
+    expect(cargarConfig({ ...base, TIMEOUT_LIBERACION_MS: '15000' }).TIMEOUT_LIBERACION_MS).toBe(
+      15000,
+    );
+    expect(() => cargarConfig({ ...base, TIMEOUT_LIBERACION_MS: '0' })).toThrow(
+      /TIMEOUT_LIBERACION_MS/,
+    );
+  });
 });

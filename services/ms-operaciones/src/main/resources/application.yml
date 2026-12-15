@@ -55,6 +55,11 @@ tav:
     # con el pool agotado + simulador 3 s, conexión 1 s y lectura 2 s + guardado 2 s) = 9 s, menos que los 10 s del
     # BFF (TIMEOUT_OPERACIONES_MS). Un lote sano de 10 tarda menos de 2 s (FirmaIT).
     presupuesto: 2s
+  liberacion:
+    # Se revisa antes de leer cada operación del lote (HU-05, decisión 1). Peor caso: 8 s + una operación en curso
+    # (lectura 2 s + cargo 4 s, conexión 1 s y lectura 3 s + reversa 3 s + guardado) ≈ 18 s, menos que los 20 s del
+    # BFF para la liberación (TIMEOUT_LIBERACION_MS). Un lote sano de 10 tarda menos de 1 s.
+    presupuesto: 8s
   # Servicios que consultan el registro (HU-03) y la firma (HU-04). Timeouts: connect 1 s, read 2 s (readme §2.1).
   servicios:
     timeout-conexion: 1s
@@ -65,6 +70,8 @@ tav:
       url: ${MS_BANCOS_URL:http://ms-bancos:8084}
     core:
       url: ${SIM_CORE_CUENTAS_URL:http://sim-core-cuentas:8086}
+      # Cargo y reversa (HU-05): el core forzado responde a los 5 s; el cliente corta a los 3 s (readme §2.2)
+      timeout-lectura-cargo: 3s
     # Evaluación de la firma (HU-04)
     poderes:
       url: ${SIM_FIRMAS_PODERES_URL:http://sim-firmas-poderes:8085}

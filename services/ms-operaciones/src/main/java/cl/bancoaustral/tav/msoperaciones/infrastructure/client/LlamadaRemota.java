@@ -6,6 +6,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.util.Locale;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,7 +25,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 /**
  * GET o POST a otro servicio propagando el JWT interno del usuario y el X-Correlation-Id de la petición en curso
  * (services/CLAUDE.md). Los timeouts, errores de conexión y respuestas ilegibles se traducen a
- * {@link ServicioNoDisponibleException}: el dominio no ve excepciones HTTP.
+ * {@link ServicioNoDisponibleException}: el dominio no ve excepciones HTTP. Si se sabe que la petición no llegó a
+ * salir (conexión rechazada, timeout de conexión, sin ruta, host que no resuelve) se lanza la subclase
+ * {@link PeticionNoEnviadaException}: el cargo del core la distingue de un resultado incierto (HU-05).
  */
 public final class LlamadaRemota {
 
@@ -63,10 +70,36 @@ public final class LlamadaRemota {
                 return new Respuesta(res.getStatusCode().value(), cuerpo);
             });
         } catch (RestClientException e) {
+            if (noSalio(e)) {
+                log.warn("{} no se pudo contactar: {}", servicio, causaRaiz(e).getClass().getSimpleName());
+                throw new PeticionNoEnviadaException(servicio);
+            }
             log.warn("{} no respondió: {}", servicio, e.getClass().getSimpleName());
             throw new ServicioNoDisponibleException(servicio);
         }
         return interpretar.apply(respuesta);
+    }
+
+    /**
+     * La conexión no se estableció. Un timeout de lectura o una conexión cortada después de enviar no cuentan: el
+     * otro lado pudo haber procesado la petición. El JDK distingue el timeout de conexión solo por el mensaje.
+     */
+    static boolean noSalio(Throwable e) {
+        Throwable raiz = causaRaiz(e);
+        if (raiz instanceof ConnectException || raiz instanceof NoRouteToHostException
+                || raiz instanceof UnknownHostException) {
+            return true;
+        }
+        return raiz instanceof SocketTimeoutException && raiz.getMessage() != null
+                && raiz.getMessage().toLowerCase(Locale.ROOT).contains("connect");
+    }
+
+    private static Throwable causaRaiz(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null && t.getCause() != t) {
+            t = t.getCause();
+        }
+        return t;
     }
 
     /** Respuesta no esperada por el contrato: se registra (sin el cuerpo) y se trata como servicio caído. */

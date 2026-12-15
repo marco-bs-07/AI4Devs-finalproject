@@ -82,6 +82,8 @@ public abstract class BaseOperacionesIT {
         registro.add("tav.servicios.poderes.url", SERVICIOS::baseUrl);
         // Timeout de lectura corto para que el IT de timeout no tarde (el valor real es 2 s)
         registro.add("tav.servicios.timeout-lectura", () -> "700ms");
+        // Igual para el cargo en el core (el real es 3 s; HU-05)
+        registro.add("tav.servicios.core.timeout-lectura-cargo", () -> "1s");
     }
 
     @TestConfiguration
@@ -273,5 +275,78 @@ public abstract class BaseOperacionesIT {
 
     protected int operaciones() {
         return jdbc.queryForObject("select count(*) from operacion", Integer.class);
+    }
+
+    // ---------- Liberación (HU-05) ----------
+
+    public static final java.time.LocalDate HOY = AHORA.toLocalDate();
+
+    /** Operación FIRMADA (Gerencia General, versión 1) de Los Robles en la cuenta dada. */
+    protected UUID firmada(String cuenta, long monto, java.time.LocalDate fechaCurse) {
+        UUID id = operacion(LOS_ROBLES, monto, "FIRMADA", fechaCurse);
+        jdbc.update("update operacion set cuenta_cargo = ?, version = 1, grupo_firma_completa = 'Gerencia General' "
+                + "where id = ?", cuenta, id);
+        return id;
+    }
+
+    protected ResponseEntity<String> liberarLote(String token, UUID... ids) {
+        var lista = new StringBuilder();
+        for (UUID id : ids) {
+            lista.append(lista.isEmpty() ? "" : ",").append('"').append(id).append('"');
+        }
+        return enviar(HttpMethod.POST, "/operaciones/liberaciones", "{\"operacionIds\":[" + lista + "]}", token);
+    }
+
+    protected ResponseEntity<String> bandejaLiberacion(String token) {
+        return enviar(HttpMethod.GET, "/operaciones/bandeja-liberacion", null, token);
+    }
+
+    /** sim-core-cuentas, POST /cargos para una cuenta (readme §2.2). */
+    protected void cargo(String cuenta, com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder respuesta) {
+        SERVICIOS.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/cargos"))
+                .withRequestBody(com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath("$.cuenta",
+                        com.github.tomakehurst.wiremock.client.WireMock.equalTo(cuenta)))
+                .willReturn(respuesta));
+    }
+
+    /** Cargo con resultado 200 del contrato: OK, SALDO_INSUFICIENTE o CUENTA_BLOQUEADA. */
+    protected void cargo(String cuenta, String resultado) {
+        cargo(cuenta, okJson("{\"idOperacion\":\"x\",\"resultado\":\"%s\",\"saldoResultante\":1}"
+                .formatted(resultado)));
+    }
+
+    /** POST /cargos/{id}/reversa con un resultado (REVERSADA o NO_APLICA) para cualquier operación. */
+    protected void reversa(com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder respuesta) {
+        SERVICIOS.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathMatching("/cargos/.+/reversa"))
+                .willReturn(respuesta));
+    }
+
+    protected int llamadasACargos() {
+        return SERVICIOS.findAll(com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(
+                urlEqualTo("/cargos"))).size();
+    }
+
+    protected int llamadasAReversa() {
+        return SERVICIOS.findAll(com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(
+                urlPathMatching("/cargos/.+/reversa"))).size();
+    }
+
+    /**
+     * Para los IT de las semillas (perfil local): borra los datos y vuelve a ejecutar los scripts reales de
+     * {@code db/seed}. El contexto con el perfil local queda en la caché de Spring y otros IT borran las tablas entre
+     * medio, así que no se puede depender de lo que dejó Flyway al arrancar ni del orden de las clases.
+     */
+    protected void recargarSemillas() {
+        jdbc.update("delete from firma");
+        jdbc.update("delete from historial_estado");
+        jdbc.update("delete from operacion");
+        jdbc.execute((java.sql.Connection conexion) -> {
+            for (String script : java.util.List.of("db/seed/V1000__semilla_operaciones.sql",
+                    "db/seed/V1001__semilla_liberacion.sql")) {
+                org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conexion,
+                        new org.springframework.core.io.ClassPathResource(script));
+            }
+            return null;
+        });
     }
 }

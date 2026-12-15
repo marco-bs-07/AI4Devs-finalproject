@@ -32,7 +32,7 @@ src/
   - Sin funcionalidad → 403 `SIN_FUNCIONALIDAD`.
 - **Hora:** siempre con el `Reloj` inyectable (`domain/reloj.ts`), nunca `Date.now()` directo en la lógica.
 - **JWT interno:** `seguridad/jwtInterno.ts`. Por cada llamada a un microservicio se firma un token corto (60 s) con `{usuarioId, rut, empresaId, empresaRut, tipo, funcionalidades}` y se envía como `Authorization: Bearer`. Se propaga `X-Correlation-Id`.
-- **Clientes:** `fetch` nativo con `AbortSignal.timeout(3000)` (`TIMEOUT_SERVICIOS_MS`). ms-operaciones usa 10 s (`TIMEOUT_OPERACIONES_MS`): consulta en secuencia a tres servicios.
+- **Clientes:** `fetch` nativo con `AbortSignal.timeout(3000)` (`TIMEOUT_SERVICIOS_MS`). ms-operaciones usa 10 s (`TIMEOUT_OPERACIONES_MS`): consulta en secuencia a tres servicios. La liberación usa 20 s (`TIMEOUT_LIBERACION_MS`): el lote corta a los 8 s, más el cargo y la reversa de la operación en curso (HU-05).
   - Los problemas RFC 7807 del servicio se reenvían con su `status`.
   - Un timeout o caída → 503 `SERVICIO_NO_DISPONIBLE`.
   - Nunca se filtra el stack trace.

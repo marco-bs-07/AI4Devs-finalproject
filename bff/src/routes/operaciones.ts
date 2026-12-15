@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import type { OperacionesClient } from '../clients/operacionesClient';
 import type { UsuariosClient } from '../clients/usuariosClient';
 import { validarLoteFirma } from '../domain/firma';
+import { validarLoteLiberacion } from '../domain/liberacion';
 import { problema, ProblemaHttp } from '../domain/problema';
 import { validarRegistro } from '../domain/registro';
 import { autorizar } from '../middlewares/sesion';
@@ -71,6 +72,21 @@ export function rutasOperaciones(operaciones: OperacionesClient, usuarios: Usuar
   /** GET /api/v1/operaciones/bandeja-firma (spec HU-04): misma autorización que la firma. */
   router.get('/bandeja-firma', autorizar('FIRMAR'), soloApoderado, async (_req, res) => {
     res.json(await operaciones.bandejaFirma(contextoDe(res.locals.sesion!)));
+  });
+
+  /**
+   * POST /api/v1/operaciones/liberaciones (spec HU-05): LIBERAR, delegado o apoderado (sin soloApoderado) y sin
+   * TOTP (RN-15). La autorización va antes que el lote: 403 sin mirar el cuerpo ni llamar al servicio.
+   */
+  router.post('/liberaciones', autorizar('LIBERAR'), async (req, res) => {
+    const validacion = validarLoteLiberacion(req.body);
+    if (!validacion.ok) throw new ProblemaHttp(validacion.problema);
+    res.json(await operaciones.liberar(contextoDe(res.locals.sesion!), validacion.operacionIds));
+  });
+
+  /** GET /api/v1/operaciones/bandeja-liberacion (spec HU-05): misma autorización que la liberación. */
+  router.get('/bandeja-liberacion', autorizar('LIBERAR'), async (_req, res) => {
+    res.json(await operaciones.bandejaLiberacion(contextoDe(res.locals.sesion!)));
   });
 
   return router;

@@ -22,6 +22,8 @@ const esquema = z
     TIMEOUT_SERVICIOS_MS: z.coerce.number().int().positive().default(3000),
     // ms-operaciones consulta en secuencia a feriados, bancos y core (hasta 3 × 3 s): espera más (spec HU-03)
     TIMEOUT_OPERACIONES_MS: z.coerce.number().int().positive().default(10000),
+    // La liberación corta el lote a los 8 s, más la operación en curso (cargo y reversa en el core): spec HU-05, T1
+    TIMEOUT_LIBERACION_MS: z.coerce.number().int().positive().default(20000),
     JWT_SESION_SECRET: secreto('JWT_SESION_SECRET'),
     JWT_INTERNO_SECRET: secreto('JWT_INTERNO_SECRET'),
     COOKIE_SECURE: z

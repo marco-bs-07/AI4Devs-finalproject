@@ -1,6 +1,10 @@
 package cl.bancoaustral.tav.msoperaciones.infrastructure.config;
 
 import cl.bancoaustral.tav.msoperaciones.application.BandejaFirmaUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.BandejaLiberacionUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.LiberarLoteUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.port.out.CargoPort;
+import cl.bancoaustral.tav.msoperaciones.application.port.out.LiberacionRepositoryPort;
 import cl.bancoaustral.tav.msoperaciones.application.FirmarLoteUseCase;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.FirmaRepositoryPort;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.PoderesPort;
@@ -35,5 +39,18 @@ public class CasosDeUsoConfig {
     @Bean
     BandejaFirmaUseCase bandejaFirmaUseCase(FirmaRepositoryPort firmas, Clock reloj) {
         return new BandejaFirmaUseCase(firmas, reloj);
+    }
+
+    /** El presupuesto del lote se mide con el tiempo del sistema, no con el reloj de negocio (spec HU-05). */
+    @Bean
+    LiberarLoteUseCase liberarLoteUseCase(LiberacionRepositoryPort liberaciones, CargoPort core, Clock reloj,
+            @Value("${tav.liberacion.presupuesto:8s}") Duration presupuesto) {
+        return new LiberarLoteUseCase(liberaciones, core, reloj, java.time.InstantSource.system(), presupuesto);
+    }
+
+    @Bean
+    BandejaLiberacionUseCase bandejaLiberacionUseCase(LiberacionRepositoryPort liberaciones, CuentasPort cuentas,
+            Clock reloj) {
+        return new BandejaLiberacionUseCase(liberaciones, cuentas, reloj);
     }
 }

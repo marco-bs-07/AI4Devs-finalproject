@@ -69,8 +69,8 @@ class MsOperacionesApplicationIT {
 
     @Test
     void sinPerfilLocalNiDemoNoSeCarganLasSemillas() {
-        // HU-04: la semilla de operaciones (V1000) solo va con local/demo
-        assertThat(flyway.info().applied()).extracting(m -> m.getVersion().getVersion()).doesNotContain("1000");
+        // HU-04 y HU-05: las semillas de operaciones (V1000, V1001) solo van con local/demo
+        assertThat(flyway.info().applied()).extracting(m -> m.getVersion().getVersion()).doesNotContain("1000", "1001");
         assertThat(jdbc.queryForObject("select count(*) from operacion", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from firma", Integer.class)).isZero();
     }

@@ -36,6 +36,9 @@ public final class Operacion {
     private final Instant actualizadoEn;
     private final String grupoFirmaCompleta;
     private final int version;
+    private final MotivoRechazoCore motivoRechazo;
+    private final UUID usuarioLiberacionId;
+    private final Instant liberadaEn;
 
     public Operacion(UUID id, Long numero, DatosRegistro datos, EstadoOperacion estado, EstadoCargo estadoCargo,
             Instant creadoEn, Instant actualizadoEn) {
@@ -44,6 +47,14 @@ public final class Operacion {
 
     public Operacion(UUID id, Long numero, DatosRegistro datos, EstadoOperacion estado, EstadoCargo estadoCargo,
             Instant creadoEn, Instant actualizadoEn, String grupoFirmaCompleta, int version) {
+        this(id, numero, datos, estado, estadoCargo, creadoEn, actualizadoEn, grupoFirmaCompleta, version, null, null,
+                null);
+    }
+
+    /** Con los datos de la liberación (HU-05): motivo del rechazo del core, quién liberó y cuándo. */
+    public Operacion(UUID id, Long numero, DatosRegistro datos, EstadoOperacion estado, EstadoCargo estadoCargo,
+            Instant creadoEn, Instant actualizadoEn, String grupoFirmaCompleta, int version,
+            MotivoRechazoCore motivoRechazo, UUID usuarioLiberacionId, Instant liberadaEn) {
         this.id = Objects.requireNonNull(id, "id");
         this.numero = numero;
         this.datos = Objects.requireNonNull(datos, "datos");
@@ -53,6 +64,9 @@ public final class Operacion {
         this.actualizadoEn = Objects.requireNonNull(actualizadoEn, "actualizadoEn");
         this.grupoFirmaCompleta = grupoFirmaCompleta;
         this.version = version;
+        this.motivoRechazo = motivoRechazo;
+        this.usuarioLiberacionId = usuarioLiberacionId;
+        this.liberadaEn = liberadaEn;
     }
 
     /** Registra una operación nueva: REGISTRADA y SIN_CARGO, tras validar las reglas locales de negocio. */
@@ -132,7 +146,8 @@ public final class Operacion {
         boolean completa = evaluacion.resultado() == ResultadoEvaluacion.FIRMA_COMPLETA;
         EstadoOperacion nuevo = completa ? EstadoOperacion.FIRMADA : EstadoOperacion.FIRMA_PARCIAL;
         var firmada = new Operacion(id, numero, datos, nuevo, estadoCargo, creadoEn, momento,
-                completa ? evaluacion.grupo() : grupoFirmaCompleta, version + 1);
+                completa ? evaluacion.grupo() : grupoFirmaCompleta, version + 1, motivoRechazo, usuarioLiberacionId,
+                liberadaEn);
         var firma = new Firma(UUID.randomUUID(), id, firmante.usuarioId(), firmante.rut(),
                 completa ? TipoFirma.COMPLETA : TipoFirma.PARCIAL, completa ? evaluacion.grupo() : null, momento);
         var evento = new EventoHistorial(UUID.randomUUID(), id, estado, nuevo, TipoEvento.FIRMA,
@@ -146,6 +161,107 @@ public final class Operacion {
                 codigo.name(), ahora.truncatedTo(ChronoUnit.MICROS));
     }
 
+    /**
+     * Validaciones locales de la liberación (spec HU-05), sin llamar al core, en este orden: estado (FIRMADA y sin
+     * cargo iniciado) → fecha vencida → corte de las 16:00 de hoy (RN-16). Una fecha futura se libera a cualquier
+     * hora (RN-17).
+     */
+    public Optional<RechazoLiberacion> rechazoDeLiberacion(Instant ahora) {
+        if (estado != EstadoOperacion.FIRMADA || estadoCargo != EstadoCargo.SIN_CARGO) {
+            return Optional.of(RechazoLiberacion.de(CodigoRechazoLiberacion.ESTADO_INVALIDO));
+        }
+        ZonedDateTime enChile = ahora.atZone(ZONA_CHILE);
+        LocalDate fecha = datos.fechaCurse().valor();
+        if (fecha.isBefore(enChile.toLocalDate())) {
+            return Optional.of(new RechazoLiberacion(CodigoRechazoLiberacion.ESTADO_INVALIDO,
+                    RechazoFirma.FECHA_VENCIDA));
+        }
+        if (fecha.isEqual(enChile.toLocalDate()) && !enChile.toLocalTime().isBefore(CORTE)) {
+            return Optional.of(RechazoLiberacion.de(CodigoRechazoLiberacion.CORTE_HORARIO));
+        }
+        return Optional.empty();
+    }
+
+    /** Fecha de curse = hoy en Chile: cargo inmediato. Si es futura, el cargo queda programado (RN-17). */
+    public boolean requiereCargoInmediato(Instant ahora) {
+        return datos.fechaCurse().valor().isEqual(ahora.atZone(ZONA_CHILE).toLocalDate());
+    }
+
+    /** RN-17: fecha futura → LIBERADA con cargo PENDIENTE (lo ejecutaría HU-09 a las 08:00 del día de curse). */
+    public Liberacion liberarConCargoPendiente(UUID usuarioId, Instant ahora) {
+        exigir(EstadoOperacion.FIRMADA, EstadoCargo.SIN_CARGO);
+        Instant momento = ahora.truncatedTo(ChronoUnit.MICROS);
+        var liberada = conLiberacion(EstadoOperacion.LIBERADA, EstadoCargo.PENDIENTE, null, usuarioId, momento,
+                momento);
+        return new Liberacion(liberada, evento(TipoEvento.LIBERACION, EstadoOperacion.LIBERADA, usuarioId,
+                "CARGO_PENDIENTE", momento));
+    }
+
+    /**
+     * Antes de llamar al core: FIRMADA / EN_PROCESO, con quién libera y cuándo. Es un estado de cargo, no de
+     * negocio: no hay evento. Con el control de versión, dos liberaciones concurrentes no llegan las dos al core.
+     */
+    public Liberacion iniciarCargo(UUID usuarioId, Instant ahora) {
+        exigir(EstadoOperacion.FIRMADA, EstadoCargo.SIN_CARGO);
+        Instant momento = ahora.truncatedTo(ChronoUnit.MICROS);
+        return new Liberacion(conLiberacion(EstadoOperacion.FIRMADA, EstadoCargo.EN_PROCESO, null, usuarioId, momento,
+                momento), null);
+    }
+
+    /** La petición al core no salió (o el 404 dice que no hubo cargo): vuelve a FIRMADA / SIN_CARGO, liberable. */
+    public Liberacion volverASinCargo(Instant ahora) {
+        exigir(EstadoOperacion.FIRMADA, EstadoCargo.EN_PROCESO);
+        return new Liberacion(conLiberacion(EstadoOperacion.FIRMADA, EstadoCargo.SIN_CARGO, null, null, null,
+                ahora.truncatedTo(ChronoUnit.MICROS)), null);
+    }
+
+    /** Cargo OK en el core: LIBERADA / APLICADO. */
+    public Liberacion aplicarCargo(Instant ahora) {
+        exigir(EstadoOperacion.FIRMADA, EstadoCargo.EN_PROCESO);
+        Instant momento = ahora.truncatedTo(ChronoUnit.MICROS);
+        var liberada = conLiberacion(EstadoOperacion.LIBERADA, EstadoCargo.APLICADO, null, usuarioLiberacionId,
+                liberadaEn, momento);
+        return new Liberacion(liberada, evento(TipoEvento.LIBERACION, EstadoOperacion.LIBERADA, usuarioLiberacionId,
+                "CARGO_APLICADO", momento));
+    }
+
+    /**
+     * El core rechazó o no confirmó el cargo (RN-18, RN-19): RECHAZADA con el motivo. Saldo o bloqueo → RECHAZADO;
+     * timeout → REVERSADO (decisión 6), o EN_PROCESO si la reversa también falló (decisión 5).
+     */
+    public Liberacion rechazarPorCore(MotivoRechazoCore motivo, EstadoCargo cargo, Instant ahora) {
+        exigir(EstadoOperacion.FIRMADA, EstadoCargo.EN_PROCESO);
+        boolean valido = motivo == MotivoRechazoCore.TIMEOUT_CORE
+                ? cargo == EstadoCargo.REVERSADO || cargo == EstadoCargo.EN_PROCESO
+                : cargo == EstadoCargo.RECHAZADO;
+        if (!valido) {
+            throw new IllegalArgumentException("Estado de cargo " + cargo + " no corresponde al motivo " + motivo);
+        }
+        Instant momento = ahora.truncatedTo(ChronoUnit.MICROS);
+        var rechazada = conLiberacion(EstadoOperacion.RECHAZADA, cargo, motivo, usuarioLiberacionId, liberadaEn,
+                momento);
+        return new Liberacion(rechazada, evento(TipoEvento.RECHAZO_CORE, EstadoOperacion.RECHAZADA,
+                usuarioLiberacionId, motivo.name(), momento));
+    }
+
+    private void exigir(EstadoOperacion estadoEsperado, EstadoCargo cargoEsperado) {
+        if (estado != estadoEsperado || estadoCargo != cargoEsperado) {
+            throw new IllegalStateException("La operación " + id + " está en " + estado + "/" + estadoCargo
+                    + "; se esperaba " + estadoEsperado + "/" + cargoEsperado);
+        }
+    }
+
+    private Operacion conLiberacion(EstadoOperacion nuevo, EstadoCargo cargo, MotivoRechazoCore motivo,
+            UUID usuarioId, Instant liberada, Instant momento) {
+        return new Operacion(id, numero, datos, nuevo, cargo, creadoEn, momento, grupoFirmaCompleta, version + 1,
+                motivo, usuarioId, liberada);
+    }
+
+    private EventoHistorial evento(TipoEvento tipo, EstadoOperacion nuevo, UUID usuarioId, String detalle,
+            Instant momento) {
+        return new EventoHistorial(UUID.randomUUID(), id, estado, nuevo, tipo, usuarioId, detalle, momento);
+    }
+
     public UUID id() { return id; }
     public Long numero() { return numero; }
     public DatosRegistro datos() { return datos; }
@@ -155,4 +271,7 @@ public final class Operacion {
     public Instant actualizadoEn() { return actualizadoEn; }
     public String grupoFirmaCompleta() { return grupoFirmaCompleta; }
     public int version() { return version; }
+    public MotivoRechazoCore motivoRechazo() { return motivoRechazo; }
+    public UUID usuarioLiberacionId() { return usuarioLiberacionId; }
+    public Instant liberadaEn() { return liberadaEn; }
 }
