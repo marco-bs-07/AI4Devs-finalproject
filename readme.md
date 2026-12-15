@@ -123,13 +123,16 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 - En un lote, cada operación se evalúa por separado: solo fallan las operaciones con problemas y se informa el resultado de cada una.
 
 **F4. Liberación de operaciones** (funcionalidad `LIBERAR`; delegados o apoderados)
-- Bandeja con las operaciones **FIRMADAS**.
-- Se libera una operación o un **lote de hasta 10**, con confirmación explícita del usuario (sin TOTP).
-- **Fecha de curse = hoy:** solo hasta las **16:00** (hora de Chile). Se ejecuta el **cargo inmediato** en el core de cuentas corrientes:
-  - **Cargo OK:** la operación queda **LIBERADA**.
-  - **Saldo insuficiente** o **cuenta bloqueada:** la operación queda **RECHAZADA**, con el motivo.
-  - **Timeout del core:** se instruye la **reversa** del cargo y la operación queda **RECHAZADA**. **No se reintenta.**
-- **Fecha de curse futura:** se puede liberar a cualquier hora. La operación queda **LIBERADA con cargo programado**. El día de curse, un proceso automático (08:00) ejecuta el cargo. Si falla, la operación pasa a **RECHAZADA** con las mismas reglas. *(HU-09: se construye solo si sobra tiempo, según el recorte de ADR-0001.)*
+- Bandeja con las operaciones **FIRMADAS** de la empresa activa, sin cargo en curso y con fecha de curse no vencida. Desde las **16:00**, las de hoy aparecen **deshabilitadas**, con una alerta de corte; las de fecha futura se pueden seleccionar.
+- Encima de la bandeja, los **saldos disponibles** de todas las cuentas corrientes de la empresa activa (cuenta enmascarada, saldo y la etiqueta "Bloqueada"). Son informativos: el core decide al cargar. Si el core no responde, la bandeja se muestra igual, con el aviso "Saldos no disponibles".
+- Se libera una operación o un **lote de hasta 10**, con confirmación explícita del usuario ("Va a liberar N operaciones por un total de $X"), sin TOTP.
+- **Fecha de curse = hoy:** solo antes de las **16:00** (hora de Chile; desde las 16:00, `CORTE_HORARIO`). Se ejecuta el **cargo inmediato** en el core de cuentas corrientes:
+  - **Cargo OK:** la operación queda **LIBERADA** con el cargo **APLICADO**.
+  - **Saldo insuficiente** o **cuenta bloqueada:** la operación queda **RECHAZADA**, con el motivo y el cargo **RECHAZADO**.
+  - **Timeout del core** (o cualquier respuesta que no confirme el resultado): se instruye la **reversa** del cargo y la operación queda **RECHAZADA** (`TIMEOUT_CORE`) con el cargo **REVERSADO**. **No se reintenta.** Si la reversa también falla, el cargo queda `EN_PROCESO` (indeterminado) para una conciliación futura.
+- **Fecha de curse futura:** se puede liberar a cualquier hora. La operación queda **LIBERADA con cargo programado** (`PENDIENTE`). El día de curse, un proceso automático (08:00) ejecuta el cargo. Si falla, la operación pasa a **RECHAZADA** con las mismas reglas. *(HU-09: se construye solo si sobra tiempo, según el recorte de ADR-0001. **En esta entrega el cargo programado no se ejecuta:** la operación queda LIBERADA / `PENDIENTE`.)*
+- Una fecha de curse vencida se rechaza con `ESTADO_INVALIDO` ("La fecha de curse ya pasó").
+- En un lote, cada operación se procesa por separado y se informa el resultado de cada una. Si el lote supera su plazo (8 s), las operaciones que faltan no se intentan: responden `SERVICIO_NO_DISPONIBLE` y siguen FIRMADAS.
 
 **F5. Consulta y detalle** (funcionalidad `CONSULTAR`)
 - Listado de operaciones de la empresa con filtros por estado y rango de fechas.
@@ -195,8 +198,8 @@ Junto al estado de la operación se guarda el **estado del cargo** (`SIN_CARGO`,
 | RN-13 | Una firma rechazada no altera el estado de la operación. |
 | RN-14 | Un lote tiene entre 1 y 10 operaciones; cada una se procesa y responde de forma independiente. |
 | RN-15 | Firmar exige un TOTP válido; un mismo código no puede usarse dos veces. Liberar **no** exige TOTP. |
-| RN-16 | Las operaciones con fecha de curse = hoy solo se liberan hasta las 16:00 (America/Santiago). |
-| RN-17 | Las operaciones con fecha de curse futura se liberan a cualquier hora; el cargo se ejecuta a las 08:00 del día de curse. |
+| RN-16 | Las operaciones con fecha de curse = hoy solo se liberan antes de las 16:00 (America/Santiago); desde las 16:00, `CORTE_HORARIO`. |
+| RN-17 | Las operaciones con fecha de curse futura se liberan a cualquier hora; el cargo se ejecuta a las 08:00 del día de curse (HU-09, fuera de esta entrega por ADR-0001). |
 | RN-18 | Si el cargo falla por saldo insuficiente o cuenta bloqueada, la operación queda RECHAZADA. |
 | RN-19 | Si el cargo da timeout, se instruye la reversa y la operación queda RECHAZADA, sin reintento. |
 | RN-20 | Solo se anulan operaciones en REGISTRADA, FIRMA PARCIAL o FIRMADA. |
@@ -293,7 +296,7 @@ flowchart LR
 - El selector de fecha deshabilita fines de semana, feriados y fechas fuera de rango.
 - El RUT se formatea mientras se escribe (`76.543.210-3`) y los montos con separador de miles.
 - Toda acción masiva termina con un resumen por operación; nunca un error genérico.
-- Si la hora actual es posterior a las 16:00, la bandeja de liberación muestra una alerta de corte horario.
+- Desde las 16:00, la bandeja de liberación muestra una alerta de corte horario y deshabilita las operaciones con fecha de hoy.
 
 ### **1.4. Instrucciones de instalación:**
 
@@ -423,6 +426,19 @@ ms-operaciones carga con `local`/`demo` 4 operaciones de Inversiones Los Robles 
 
 La fecha de curse es el **primer día hábil posterior al primer arranque** (hora de Chile). Con los días vencen y salen de la bandeja: `docker compose down -v` las regenera.
 
+#### Operaciones de demo (liberación)
+
+ms-operaciones carga con `local`/`demo` 4 operaciones **FIRMADAS** de Inversiones Los Robles (registradas por Ana y firmadas por Bruno con "Gerencia General"), una por cuenta de escenario del core, para probar la liberación (HU-05) con Ana o Carla en **Liberar**:
+
+| Cuenta | Monto | Resultado al liberar hoy antes de las 16:00 |
+|---|---|---|
+| `0011223344` | $30.000.000 | LIBERADA, cargo aplicado (el saldo del encabezado baja $30.000.000) |
+| `0011223345` | $10.000.000 | RECHAZADA: saldo insuficiente |
+| `0011223346` | $20.000.000 | RECHAZADA: cuenta bloqueada |
+| `0011223347` | $25.000.000 | RECHAZADA: el core no confirmó el cargo (timeout de 3 s); se instruye la reversa, sin reintento |
+
+La fecha de curse es la del **día en que se aplica la semilla** si es hábil, o el próximo día hábil (hora de Chile). Los resultados del core solo se ven ese mismo día antes de las 16:00: después aparecen deshabilitadas por el corte, y si la fecha es futura quedan LIBERADAS con cargo programado. **El día de la demo, `docker compose down -v`** regenera la semilla con la fecha del día y restaura los saldos (cada liberación descuenta el monto de la cuenta). En esta entrega el cargo programado de las 08:00 (HU-09) no se ejecuta y no existe el job de conciliación (ADR-0001).
+
 #### Tests
 
 ```bash
@@ -529,7 +545,7 @@ flowchart TB
 | **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, selección de empresa, menú perfilado, registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
 | **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
 | **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway; TOTP y AES-256-GCM con el JDK (`javax.crypto`, sin librerías externas; HU-10) | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay y semillas cifradas. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
-| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s) y un plazo total de 3 s por registro (más un `statement_timeout` de 1 s en su transacción), ShedLock (desde HU-07/08) | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
+| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s; read 3 s para el cargo y la reversa en el core), un plazo total de 3 s por registro, 2 s por lote de firma y 8 s por lote de liberación (más un `statement_timeout` de 1 s por transacción), ShedLock (llega con la primera HU que tenga jobs, HU-08) | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
 | **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados (legales o bancario, el 31-12) y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
 | **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una, con dos niveles de habilitación: el banco (`vigente`) y cada servicio (`habilitado`). | `banco`, `banco_servicio` |
 | **sim-firmas-poderes** | Spring Boot 3.5, Java 25, Flyway | Simula el sistema Firmas, Sociedades y Poderes: grupos de apoderados por cuenta y evaluación *sin estado* de una firma con las firmas previas. | `grupo_poder`, `grupo_miembro` |
@@ -548,7 +564,9 @@ flowchart TB
 >
 > **Implementado en la entrega final (HU-04):** en ms-operaciones, `POST /operaciones/firmas` y `GET /operaciones/bandeja-firma`; el BFF valida el TOTP con `totp/validar` antes de firmar.
 >
-> El resto es el diseño objetivo de las HU pendientes: la consulta, la liberación y la anulación en ms-operaciones (HU-05 a HU-07).
+> **Implementado en la entrega final (HU-05):** en ms-operaciones, `POST /operaciones/liberaciones` y `GET /operaciones/bandeja-liberacion`, que usan `POST /cargos`, `POST /cargos/{id}/reversa` y `GET /cuentas` de sim-core-cuentas.
+>
+> El resto es el diseño objetivo de las HU pendientes: la consulta y la anulación en ms-operaciones (HU-06 y HU-07).
 
 **ms-usuarios**
 
@@ -568,7 +586,8 @@ flowchart TB
 | `GET /operaciones/{id}` | Detalle, historial y firmas |
 | `POST /operaciones/firmas` | Firmar un lote de 1 a 10 (`{operacionIds}`; el TOTP ya lo validó el BFF): `200 {resumen, resultados[]}`, uno por operación y en el orden del request. Lote vacío, de más de 10, con repetidas o mal formado → 400 `LOTE_INVALIDO` (HU-04) |
 | `GET /operaciones/bandeja-firma` | Bandeja de firma: REGISTRADA y FIRMA_PARCIAL de la empresa activa, firmables ahora y sin firma del usuario, por fecha de curse y número: `[{id, numero, cuentaCargo, nombreBeneficiario, bancoAbonoNombre, monto, fechaCurse, estado}]` (HU-04) |
-| `POST /operaciones/liberaciones` | Liberar un lote de 1 a 10 |
+| `POST /operaciones/liberaciones` | Liberar un lote de 1 a 10 (`{operacionIds}`, sin TOTP): `200 {resumen, resultados[]}`, uno por operación y en el orden del request, con `estadoCargo` y `fechaCurse`. Lote vacío, de más de 10, con repetidas o mal formado → 400 `LOTE_INVALIDO`. Plazo del lote: 8 s (`tav.liberacion.presupuesto`); las operaciones que no alcanzan a procesarse responden `SERVICIO_NO_DISPONIBLE` (HU-05) |
+| `GET /operaciones/bandeja-liberacion` | Bandeja de liberación: `{corteHorario, saldos: [{cuenta, saldo, bloqueada}] \| null, operaciones: [{id, numero, cuentaCargo, nombreBeneficiario, bancoAbonoNombre, monto, fechaCurse, liberableAhora}]}`. Operaciones FIRMADAS con cargo `SIN_CARGO` y fecha de curse ≥ hoy de la empresa activa, por fecha de curse y número; `liberableAhora` es false para las de hoy desde las 16:00. `saldos` son todas las cuentas de la empresa según el core, o null si el core no respondió (HU-05) |
 | `POST /operaciones/{id}/anulacion` | Anular |
 
 **ms-feriados**
@@ -635,16 +654,16 @@ sequenceDiagram
     U->>FE: Selecciona operaciones y confirma
     FE->>BFF: POST /api/v1/operaciones/liberaciones
     BFF->>BFF: ¿Funcionalidad LIBERAR?
-    BFF->>OPE: POST /operaciones/liberaciones (JWT interno)
-    loop por cada operación
-        OPE->>OPE: estado FIRMADA y hora < 16:00
+    BFF->>OPE: POST /operaciones/liberaciones (JWT interno, timeout 20 s)
+    loop por cada operación, mientras no se agote el plazo de 8 s
+        OPE->>OPE: estado FIRMADA, cargo SIN_CARGO y hora < 16:00
         OPE->>OPE: estadoCargo = EN_PROCESO
         OPE->>CORE: POST /cargos (timeout 3 s)
         alt OK
             OPE->>OPE: LIBERADA / APLICADO
         else SALDO_INSUFICIENTE o CUENTA_BLOQUEADA
             OPE->>OPE: RECHAZADA / RECHAZADO
-        else Timeout
+        else Timeout u otra respuesta incierta
             OPE->>CORE: POST /cargos/{id}/reversa
             OPE->>OPE: RECHAZADA / REVERSADO (TIMEOUT_CORE)
         end
@@ -1091,7 +1110,7 @@ Transferencia de alto valor. Agregado raíz del dominio.
 
 Índices: `(empresa_id, estado)` para las bandejas, `(fecha_curse, estado)` para los jobs y `(estado_cargo)` para la conciliación (parcial: solo `PENDIENTE` y `EN_PROCESO`).
 
-> **Estado de implementación:** existen `operacion` (V2) e `historial_estado` (V3) desde HU-03, y `firma` (V4) desde HU-04, con la semilla de demo `V1000__semilla_operaciones.sql` (4 operaciones para la firma). `shedlock` y las semillas de liberación llegan con HU-05.
+> **Estado de implementación:** existen `operacion` (V2) e `historial_estado` (V3) desde HU-03, y `firma` (V4) desde HU-04, con la semilla de demo `V1000__semilla_operaciones.sql` (4 operaciones para la firma). HU-05 agregó la semilla `V1001__semilla_liberacion.sql` (4 operaciones FIRMADAS, una por cuenta de escenario del core) y usa las columnas de liberación de `operacion` que ya existían. `shedlock` llega con la primera HU que tenga jobs (HU-08).
 
 #### `operaciones.firma`
 Firma **aceptada** de un apoderado sobre una operación. Las firmas rechazadas no se guardan aquí; quedan en `historial_estado` como evento `FIRMA_RECHAZADA`.
@@ -1185,7 +1204,7 @@ Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de ca
 
 ## 4. Especificación de la API
 
-Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). Están implementados `POST /operaciones` (HU-03) y `POST /operaciones/firmas` (HU-04); `/operaciones/liberaciones` es el diseño objetivo de HU-05. La bandeja de firma (`GET /api/v1/operaciones/bandeja-firma`, HU-04) responde la lista de la §2.2 con la misma autorización que la firma. Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
+Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). Los tres están implementados: `POST /operaciones` (HU-03), `POST /operaciones/firmas` (HU-04) y `POST /operaciones/liberaciones` (HU-05). También se documentan las bandejas de firma (`GET /api/v1/operaciones/bandeja-firma`, HU-04) y de liberación (`GET /api/v1/operaciones/bandeja-liberacion`, HU-05), cada una con la misma autorización que su acción. Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
 
 ```yaml
 openapi: 3.0.3
@@ -1374,10 +1393,13 @@ paths:
     post:
       summary: Liberar un lote de 1 a 10 operaciones firmadas
       description: |
-        Requiere la funcionalidad LIBERAR. No requiere TOTP.
-        - Fecha de curse = hoy: solo hasta las 16:00 (America/Santiago); cargo inmediato en el core.
-        - Fecha de curse futura: a cualquier hora; queda LIBERADA con cargo PENDIENTE, que se ejecuta a las 08:00 del día de curse.
-        - Timeout del core: se instruye la reversa y la operación queda RECHAZADA, sin reintento.
+        Requiere la funcionalidad LIBERAR en la empresa activa (delegado o apoderado). No requiere TOTP (RN-15):
+        un codigoTotp u otro campo del cuerpo se ignora. Cada operación se procesa por separado.
+        - Fecha de curse = hoy: solo antes de las 16:00 (America/Santiago; desde las 16:00, CORTE_HORARIO); cargo inmediato en el core.
+        - Fecha de curse futura: a cualquier hora; queda LIBERADA con cargo PENDIENTE. El cargo de las 08:00 del día de curse es HU-09 (ADR-0001) y no se ejecuta en esta entrega.
+        - Fecha de curse vencida, estado distinto de FIRMADA o cargo en curso: ESTADO_INVALIDO.
+        - Timeout del core (o una respuesta que no confirma el resultado): se instruye la reversa y la operación queda RECHAZADA / TIMEOUT_CORE con el cargo REVERSADO, sin reintento. Si la reversa falla, el cargo queda EN_PROCESO (conciliación futura).
+        - Plazo del lote: 8 s. Las operaciones que no alcanzan a procesarse responden SERVICIO_NO_DISPONIBLE y siguen FIRMADAS.
       operationId: liberarOperaciones
       requestBody:
         required: true
@@ -1403,20 +1425,27 @@ paths:
                     resultado: LIBERADA
                     estado: LIBERADA
                     estadoCargo: APLICADO
+                    fechaCurse: "2026-12-14"
+                    codigoError: null
+                    mensaje: null
                   - operacionId: "a1b2c3d4-0000-4000-8000-000000000030"
                     numero: 1030
                     resultado: LIBERADA
                     estado: LIBERADA
                     estadoCargo: PENDIENTE
+                    fechaCurse: "2026-12-21"
+                    codigoError: null
+                    mensaje: null
                   - operacionId: "a1b2c3d4-0000-4000-8000-000000000031"
                     numero: 1031
                     resultado: RECHAZADA
                     estado: RECHAZADA
                     estadoCargo: RECHAZADO
+                    fechaCurse: "2026-12-14"
                     codigoError: SALDO_INSUFICIENTE
                     mensaje: Saldo insuficiente en la cuenta cargo
         '400':
-          description: Lote vacío o con más de 10 operaciones (LOTE_INVALIDO)
+          description: Lote vacío, con más de 10 operaciones, con repetidas (sin distinguir mayúsculas) o mal formado (LOTE_INVALIDO)
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problema' }
@@ -1425,6 +1454,29 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problema' }
+        '403': { $ref: '#/components/responses/SinFuncionalidad' }
+        '503':
+          description: ms-operaciones no respondió dentro de 20 s (TIMEOUT_LIBERACION_MS) o respondió fuera del contrato
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+
+  /operaciones/bandeja-liberacion:
+    get:
+      summary: Bandeja de liberación de la empresa activa
+      description: >-
+        Misma autorización que la liberación (LIBERAR). Devuelve las operaciones FIRMADAS de la empresa activa con
+        cargo SIN_CARGO y fecha de curse desde hoy, ordenadas por fecha de curse y número. Desde las 16:00,
+        corteHorario es true y las de hoy vienen con liberableAhora en false. saldos son todas las cuentas de la
+        empresa según el core (informativos), o null si el core no respondió.
+      operationId: bandejaLiberacion
+      responses:
+        '200':
+          description: Bandeja (las operaciones pueden ser una lista vacía)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BandejaLiberacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
         '403': { $ref: '#/components/responses/SinFuncionalidad' }
 
 components:
@@ -1490,6 +1542,33 @@ components:
         monto: { type: integer, format: int64 }
         fechaCurse: { type: string, format: date }
         estado: { type: string, enum: [REGISTRADA, FIRMA_PARCIAL] }
+    BandejaLiberacion:
+      type: object
+      properties:
+        corteHorario: { type: boolean, description: true desde las 16:00 (America/Santiago) }
+        saldos:
+          type: array
+          nullable: true
+          description: null si el core no respondió; [] si la empresa no tiene cuentas
+          items:
+            type: object
+            properties:
+              cuenta: { type: string, description: Cuenta de la propia empresa; el portal la muestra enmascarada }
+              saldo: { type: integer, format: int64 }
+              bloqueada: { type: boolean }
+        operaciones:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              numero: { type: integer, format: int64 }
+              cuentaCargo: { type: string }
+              nombreBeneficiario: { type: string }
+              bancoAbonoNombre: { type: string }
+              monto: { type: integer, format: int64 }
+              fechaCurse: { type: string, format: date }
+              liberableAhora: { type: boolean, description: false para las de hoy desde las 16:00 }
     EstadoOperacion:
       type: string
       enum: [REGISTRADA, FIRMA_PARCIAL, FIRMADA, LIBERADA, RECHAZADA, ANULADA, CADUCADA]
@@ -1556,7 +1635,12 @@ components:
               - type: object
                 properties:
                   resultado: { type: string, enum: [LIBERADA, RECHAZADA] }
-                  estadoCargo: { type: string, enum: [PENDIENTE, APLICADO, RECHAZADO, REVERSADO] }
+                  estadoCargo:
+                    type: string
+                    nullable: true
+                    enum: [SIN_CARGO, PENDIENTE, EN_PROCESO, APLICADO, RECHAZADO, REVERSADO]
+                    description: 'SIN_CARGO en un rechazo local; EN_PROCESO si el cargo quedó indeterminado (la reversa falló); null en los mismos casos que numero'
+                  fechaCurse: { type: string, format: date, nullable: true, description: 'Para el texto "cargo programado para el dd/mm"; null en los mismos casos que numero' }
     Problema:
       type: object
       description: RFC 7807
@@ -1655,7 +1739,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | `OPERACION_NO_ENCONTRADA` | por operación | El ID no existe o no pertenece a la empresa activa |
 | `ESTADO_INVALIDO` | por operación / 409 | La operación no está en un estado que admita la acción |
 | `SERVICIO_NO_DISPONIBLE` | por operación | sim-firmas-poderes o la base no responden, o se agotó el presupuesto de 2 s del lote; la operación no cambia de estado (si no se pudo leer, `numero` y `estado` van en null) |
-| `CORTE_HORARIO` | por operación | Liberación de una operación del día después de las 16:00 |
+| `CORTE_HORARIO` | por operación | Liberación de una operación del día desde las 16:00 |
 | `SALDO_INSUFICIENTE` | por operación | El core rechaza por saldo |
 | `CUENTA_BLOQUEADA` | por operación | El core rechaza por bloqueo |
 | `TIMEOUT_CORE` | por operación | Sin respuesta del core; se instruyó la reversa |
@@ -1673,9 +1757,9 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | HU-02 | Seleccionar empresa y ver menú según funcionalidades | Alta | 3 | 🟡 Mínima en la entrega 2: menú perfilado; empresa activa = la primera, sin selector |
 | **HU-03** | **Registrar transferencia de alto valor** | Alta | 8 | ✅ Entrega 2 (PR #19): **funcionalidad de extremo a extremo** |
 | **HU-04** | **Firmar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final |
-| **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 | Entrega final |
+| **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final: sin el cargo programado de las 08:00 (HU-09) ni el job de conciliación |
 | HU-06 | Consultar operaciones y ver detalle con historial | Media | 5 | Entrega final |
-| HU-07 | Anular operación | Media | 3 | Entrega final |
+| HU-07 | Anular operación (debe rechazar las FIRMADA con cargo `EN_PROCESO`, nota de HU-05) | Media | 3 | Entrega final |
 | HU-08 | Caducidad automática a las 23:30 | Media | 3 | Entrega final |
 | HU-09 | Cargo programado de operaciones liberadas con fecha futura | Media | 5 | Opcional: solo si sobra tiempo (ADR-0001) |
 | HU-10 | Token virtual (pantalla web; CLI fuera por ADR-0001) | Media | 3 | ✅ Entrega final: con sesión, solo el código propio y solo para apoderados |
@@ -1909,7 +1993,7 @@ Característica: Liberación de operaciones
     Y son las 22:00 del "2026-10-26"
     Cuando Ana la libera
     Entonces la operación queda "LIBERADA" con estado de cargo "PENDIENTE"
-    Y el "2026-10-30" a las 08:00 se ejecuta el cargo automáticamente
+    Y el "2026-10-30" a las 08:00 se ejecuta el cargo automáticamente  # HU-09: fuera de esta entrega (ADR-0001)
 
   Escenario: Saldo insuficiente
     Dado una operación FIRMADA de hoy en la cuenta "0011223345" (saldo $1.000.000) por $10.000.000
@@ -1936,12 +2020,40 @@ Característica: Liberación de operaciones
   Escenario: Solo operaciones firmadas
     Cuando la petición incluye una operación en "FIRMA_PARCIAL"
     Entonces esa operación se informa con "ESTADO_INVALIDO" sin afectar al resto del lote
+
+  # Escenarios agregados en la spec de HU-05 (decisiones de Marco del 2026-12-15)
+  Escenario: Fecha de curse vencida
+    Dado una operación FIRMADA con fecha de curse de ayer
+    Cuando Ana intenta liberarla
+    Entonces se rechaza con "ESTADO_INVALIDO" ("La fecha de curse ya pasó")
+    Y no aparece en la bandeja de liberación
+
+  Escenario: Bandeja después de las 16:00
+    Dado son las 16:30
+    Cuando Ana abre la bandeja de liberación
+    Entonces ve la alerta de corte horario
+    Y las operaciones con fecha de hoy aparecen pero no se pueden seleccionar
+    Y las de fecha futura sí se pueden seleccionar
+
+  Escenario: Lote que agota su tiempo
+    Dado un lote cuyas primeras operaciones consumieron el presupuesto de tiempo
+    Entonces las operaciones restantes se informan con "SERVICIO_NO_DISPONIBLE"
+    Y siguen FIRMADAS, sin que se envíe nada al core
+
+  Escenario: Saldos en el encabezado
+    Cuando Ana abre la bandeja de liberación
+    Entonces ve el saldo disponible de cada cuenta corriente de la empresa activa
+    Y si el core no responde, la bandeja se muestra igual con el aviso "Saldos no disponibles"
 ```
 
-**Notas**
-- La bandeja muestra solo las operaciones FIRMADAS. Si son más de las 16:00, avisa de que solo se pueden liberar las de fecha futura.
-- Antes de llamar al core se guarda `estado_cargo = EN_PROCESO`. El job de conciliación resuelve los casos interrumpidos consultando `GET /cargos/{idOperacion}`.
-- El cargo es idempotente por `idOperacion`, por lo que una doble liberación concurrente no genera dos cargos.
+**Notas** (spec: `docs/specs/HU-05-liberacion.md`)
+- La bandeja muestra las operaciones FIRMADAS con cargo `SIN_CARGO` y fecha de curse desde hoy, con los saldos de todas las cuentas de la empresa como encabezado. Desde las 16:00 avisa de que solo se pueden liberar las de fecha futura y deshabilita las de hoy.
+- Antes de llamar al core se guarda `estado_cargo = EN_PROCESO` con la versión en el `UPDATE`: una segunda liberación concurrente de la misma operación la encuentra en curso y responde `ESTADO_INVALIDO`, sin un segundo cargo. Además, el cargo es idempotente por `idOperacion`.
+- Solo un resultado **incierto** del core (timeout de lectura, conexión cortada después de enviar, 5xx o un 200 fuera del contrato) lleva reversa. Si la petición no llegó a salir (conexión rechazada), la operación vuelve a `SIN_CARGO`, sigue FIRMADA, responde `SERVICIO_NO_DISPONIBLE` y el resto del lote ya no llama al core (las de fecha futura sí se liberan). Un 404 `CUENTA_NO_ENCONTRADA` o un 409 `CARGO_INCONSISTENTE` no llevan reversa.
+- El lote tiene un plazo de **8 s** (`tav.liberacion.presupuesto`), que se revisa antes de cada operación; el BFF espera hasta 20 s (`TIMEOUT_LIBERACION_MS`), porque la operación en curso puede sumar el cargo y la reversa.
+- Los rechazos que no cambian la operación (`CORTE_HORARIO`, `ESTADO_INVALIDO`, `OPERACION_NO_ENCONTRADA`, `SERVICIO_NO_DISPONIBLE`) no dejan evento en el historial; los del core quedan como `RECHAZO_CORE`, y las liberaciones como `LIBERACION`.
+- **Pendiente (riesgo conocido):** el job de conciliación no se construye. Una operación cuyo cargo quedó `EN_PROCESO` (la reversa falló o la base cayó después del cargo) no vuelve a la bandeja y se resolvería consultando `GET /cargos/{idOperacion}`.
+- **Para HU-07:** la anulación debe rechazar las operaciones FIRMADA con cargo `EN_PROCESO`.
 
 **Definition of Done:** tests con `Clock` fijo para el corte horario, tests de integración con WireMock para los cuatro resultados del core (OK, saldo, bloqueo, timeout + reversa), e2e del escenario feliz y revisión de código aprobada.
 
@@ -2069,7 +2181,7 @@ Característica: Liberación de operaciones
 
 **Descripción.** Crear con Flyway, en `ms-operaciones`, las tablas `operacion`, `firma` e `historial_estado` y la tabla de ShedLock, con todas las restricciones e índices de la sección 3. Añadir semillas para el perfil `local`.
 
-> **Avance (HU-03):** hechas `V2__operacion.sql` (con los índices) y `V3__historial_estado.sql`; la numeración empieza en V2 porque `V1__baseline.sql` ya existía. HU-04 agregó `V4__firma.sql` y la semilla `V1000__semilla_operaciones.sql`; `shedlock` y las semillas de liberación se agregan con HU-05.
+> **Avance (HU-03):** hechas `V2__operacion.sql` (con los índices) y `V3__historial_estado.sql`; la numeración empieza en V2 porque `V1__baseline.sql` ya existía. HU-04 agregó `V4__firma.sql` y la semilla `V1000__semilla_operaciones.sql`; HU-05, la semilla `V1001__semilla_liberacion.sql`. `shedlock` se agrega con la primera HU que tenga jobs (HU-08).
 
 **Alcance**
 1. `db/init/01-schemas.sh` (PostgreSQL, ya creado en TEC-01):
