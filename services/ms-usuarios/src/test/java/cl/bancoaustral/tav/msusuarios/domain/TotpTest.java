@@ -92,4 +92,28 @@ class TotpTest {
 
         assertThat(Totp.validar(otra, codigo, ahora, null)).isEmpty();
     }
+
+    @Test
+    void segundosRestantesConMilisegundosSiempreEntre1Y30() {
+        assertThat(Totp.segundosRestantes(Instant.ofEpochSecond(29, 999_000_000))).isEqualTo(1);
+        assertThat(Totp.segundosRestantes(Instant.ofEpochSecond(30, 1_000_000))).isEqualTo(30);
+    }
+
+    @Test
+    void pasoMayorQue2Elevado31() {
+        Instant lejano = Instant.ofEpochSecond(30L * (1L << 32));
+        long paso = Totp.paso(lejano);
+
+        assertThat(paso).isGreaterThan(Integer.MAX_VALUE);
+        assertThat(Totp.validar(SEMILLA, Totp.codigo(SEMILLA, paso), lejano, null)).contains(paso);
+    }
+
+    @Test
+    void usarTYDespuesTMenosUnoEsInvalidoYTMasUnoValido() {
+        Instant ahora = Instant.ofEpochSecond(1111111111);
+        long paso = Totp.paso(ahora);
+
+        assertThat(Totp.validar(SEMILLA, Totp.codigo(SEMILLA, paso - 1), ahora, paso)).isEmpty();
+        assertThat(Totp.validar(SEMILLA, Totp.codigo(SEMILLA, paso + 1), ahora, paso)).contains(paso + 1);
+    }
 }

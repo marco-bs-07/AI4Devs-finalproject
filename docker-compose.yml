@@ -57,6 +57,7 @@ services:
       PORT: 8081
       DB_USER: usuarios
       DB_PASSWORD: ${DB_PASSWORD_USUARIOS:?falta DB_PASSWORD_USUARIOS}
+      TOTP_CIPHER_KEY: ${TOTP_CIPHER_KEY:?falta TOTP_CIPHER_KEY}
 
   ms-operaciones:
     <<: *servicio-java
