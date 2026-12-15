@@ -32,7 +32,9 @@ class SemillaLiberacionIT extends BaseOperacionesIT {
 
     @Autowired Flyway flyway;
 
+    /** Redefinida con su propia anotación: en JUnit 5 un @BeforeEach redefinido sin anotar no se ejecuta. */
     @Override
+    @org.junit.jupiter.api.BeforeEach
     protected void reiniciar() {
         reloj.fijar(AHORA);
         recargarSemillas();
