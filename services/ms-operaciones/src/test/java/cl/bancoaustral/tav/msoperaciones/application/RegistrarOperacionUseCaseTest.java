@@ -61,9 +61,17 @@ class RegistrarOperacionUseCaseTest {
             llamadas.add("bancos " + codigo);
             return banco.get();
         };
-        CuentasPort core = rut -> {
-            llamadas.add("cuentas " + rut);
-            return cuentas.get();
+        CuentasPort core = new CuentasPort() {
+            @Override
+            public Set<String> cuentasDe(Rut rut) {
+                llamadas.add("cuentas " + rut);
+                return cuentas.get();
+            }
+
+            @Override
+            public java.util.List<SaldoCuenta> saldosDe(Rut rut) {
+                throw new AssertionError("El registro no consulta saldos");
+            }
         };
         OperacionRepositoryPort repositorio = (op, evento) -> {
             llamadas.add("guardar");
