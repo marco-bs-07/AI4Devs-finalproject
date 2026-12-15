@@ -30,7 +30,7 @@ Simulación del flujo de **Transferencias de Fondos de Alto Valor liquidadas ví
 El proyecto se ejecuta **solo en local** mediante Docker Compose. Una vez levantado (ver [1.4](#14-instrucciones-de-instalación)) queda disponible en:
 
 - Portal: `http://localhost:4200`
-- Token virtual (demo): `http://localhost:4200/token-virtual` (llega con HU-10, en la entrega final)
+- Token virtual (demo): `http://localhost:4200/token-virtual`, con la sesión de un apoderado (HU-10)
 
 > **Estado de la entrega 2 (2026-12-14).** Construido y probado:
 > - TEC-01: los 9 contenedores conectados.
@@ -140,7 +140,7 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 - Todos los días a las **23:30** un proceso caduca las operaciones con fecha de curse = hoy que no se liberaron (REGISTRADA, FIRMA PARCIAL o FIRMADA). Pasan a **CADUCADA**.
 
 **F8. Token virtual (demo)**
-- Pantalla `/token-virtual` que muestra el código TOTP vigente de cada usuario sembrado y simula la app de token del banco (HU-10). La CLI quedó fuera por el recorte de ADR-0001.
+- Pantalla `/token-virtual` del portal que simula la app de token del banco (HU-10): muestra la clave dinámica vigente **del usuario conectado**, con la cuenta regresiva de 30 s, y se renueva sola. Requiere sesión y solo la ven los **apoderados** de la empresa activa; para ver el código de otro apoderado hay que iniciar sesión con él. Consultarla no renueva la sesión. La CLI quedó fuera por el recorte de ADR-0001.
 
 **F9. Simuladores y catálogos**
 - **sim-firmas-poderes:** grupos de apoderados por cuenta y evaluación de firmas.
@@ -403,7 +403,9 @@ Catálogos:
 
 #### Token virtual
 
-- Web: abrir `http://localhost:4200/token-virtual` y elegir el usuario (HU-10, entrega final; todavía no está construida).
+- Web: iniciar sesión con un apoderado (por ejemplo, Carla `15.975.346-8`) y abrir **Token virtual** en el menú (`http://localhost:4200/token-virtual`). Cada usuario ve solo su propio código; los delegados no tienen token.
+- Las semillas TOTP se generan al arrancar ms-usuarios con los perfiles `local` o `demo`, cifradas con `TOTP_CIPHER_KEY`, para los usuarios que son apoderados en alguna empresa (Bruno, Carla, Diego, Elena y Felipe). Si la clave cambia, las semillas que ya no se pueden descifrar se regeneran.
+- El código se obtiene de `GET /usuarios/{id}/totp/actual`, que solo existe con el perfil `demo` (el del compose). Sin ese perfil, la pantalla dice "El token virtual no está disponible en esta instalación".
 - La CLI queda fuera de alcance (recorte, ADR-0001).
 
 #### Tests
@@ -451,7 +453,7 @@ flowchart TB
     end
 
     subgraph Core["Microservicios de negocio (Spring Boot 3.5 / Java 25)"]
-        USR["ms-usuarios<br/>identidad, empresas, perfiles, TOTP (HU-04)"]
+        USR["ms-usuarios<br/>identidad, empresas, perfiles, TOTP"]
         OPE["ms-operaciones<br/>registro, firma, liberación, anulación,<br/>jobs de caducidad y cargo programado"]
     end
 
@@ -511,14 +513,14 @@ flowchart TB
 |---|---|---|---|
 | **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, selección de empresa, menú perfilado, registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
 | **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
-| **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, `java-otp` (desde HU-04) | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
+| **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway; TOTP y AES-256-GCM con el JDK (`javax.crypto`, sin librerías externas; HU-10) | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay y semillas cifradas. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
 | **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s) y un plazo total de 3 s por registro (más un `statement_timeout` de 1 s en su transacción), ShedLock (desde HU-07/08) | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs: caducidad 23:30, cargo programado 08:00 y conciliación de cargos cada 5 min. | `operacion`, `firma`, `historial_estado`, `shedlock` |
 | **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados (legales o bancario, el 31-12) y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
 | **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una, con dos niveles de habilitación: el banco (`vigente`) y cada servicio (`habilitado`). | `banco`, `banco_servicio` |
 | **sim-firmas-poderes** | Spring Boot 3.5, Java 25, Flyway | Simula el sistema Firmas, Sociedades y Poderes: grupos de apoderados por cuenta y evaluación *sin estado* de una firma con las firmas previas. | `grupo_poder`, `grupo_miembro` |
 | **sim-core-cuentas** | Spring Boot 3.5, Java 25, Flyway | Simula el core de cuentas corrientes: cuentas por titular, cargos idempotentes, reversas y escenarios forzados (bloqueo, timeout). | `cuenta`, `movimiento` |
 | **PostgreSQL** | PostgreSQL 17 | Persistencia, con un schema y un usuario por servicio. | — |
-| **token-virtual** | Pantalla Angular (HU-10; la CLI quedó fuera por ADR-0001) | Muestra el TOTP vigente de los usuarios demo. | — |
+| **token-virtual** | Pantalla Angular (HU-10; la CLI quedó fuera por ADR-0001) | Muestra el TOTP vigente del apoderado conectado (perfil `demo`). | — |
 
 #### Endpoints internos por servicio
 
@@ -527,9 +529,9 @@ flowchart TB
 > - ms-operaciones: `POST /operaciones`;
 > - ms-feriados, ms-bancos y sim-core-cuentas: completos.
 >
-> **Implementado en la entrega final:** sim-firmas-poderes completo (HU-12b).
+> **Implementado en la entrega final:** sim-firmas-poderes completo (HU-12b); en ms-usuarios, `POST /usuarios/{id}/totp/validar` y `GET /usuarios/{id}/totp/actual` (HU-10).
 >
-> El resto es el diseño objetivo de las HU pendientes: la consulta, la firma, la liberación y la anulación en ms-operaciones (HU-04 a HU-07) y el TOTP en ms-usuarios (HU-04 y HU-10).
+> El resto es el diseño objetivo de las HU pendientes: la consulta, la firma, la liberación y la anulación en ms-operaciones (HU-04 a HU-07). El BFF empieza a usar `totp/validar` al firmar en HU-04.
 
 **ms-usuarios**
 
@@ -537,8 +539,8 @@ flowchart TB
 |---|---|
 | `POST /usuarios/autenticar` | Verifica RUT y contraseña. Único endpoint que acepta el token de servicio del BFF (ADR-0003) |
 | `GET /usuarios/{id}/empresas` | Empresas del usuario, con tipo y funcionalidades |
-| `POST /usuarios/{id}/totp/validar` | Valida el código TOTP (ventana ±30 s, antirreplay) |
-| `GET /usuarios/{id}/totp/actual` | Solo con el perfil `demo`, para el token virtual |
+| `POST /usuarios/{id}/totp/validar` | `{codigo}` (6 dígitos ASCII) → `200 {valido}`. Ventana ±1 paso (±30 s) y antirreplay atómico (`UPDATE` condicional sobre `totp_ultimo_paso`). Sin semilla, semilla ilegible o código inválido → `valido: false`, nunca un error. Solo para el propio `{id}` (403 `ACCESO_DENEGADO`) |
+| `GET /usuarios/{id}/totp/actual` | Solo con el perfil `demo` (sin él, 404 `RECURSO_NO_ENCONTRADO`): `200 {codigo, segundosRestantes}` del propio `{id}`, que además debe ser APODERADO en la empresa activa del JWT (403 `ACCESO_DENEGADO`). Sin semilla o usuario inexistente → 409 `TOTP_NO_CONFIGURADO`. No consume el código |
 
 **ms-operaciones**
 
@@ -761,7 +763,7 @@ flowchart LR
 | **Cabeceras HTTP** | `helmet` (CSP, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`). Sin CORS: el portal y la API comparten origen detrás de nginx, así que el BFF no emite cabeceras CORS. |
 | **Rate limiting** | Fuera de alcance por el recorte de ADR-0001. |
 | **Secretos y dependencias** | Secretos solo en `.env` (no versionado), generados con `scripts/generar-env.sh`. Escaneo de dependencias (Dependabot, OWASP) fuera de alcance por el recorte de ADR-0001. |
-| **Token virtual** | *(HU-10)* El endpoint `totp/actual` solo existe con el perfil `demo`. Está documentado como exclusivo de la simulación. |
+| **Token virtual** | El endpoint `totp/actual` solo existe con el perfil `demo` y es exclusivo de la simulación: un banco real nunca expondría el código desde el servidor. Solo devuelve el código del propio usuario, apoderado en la empresa activa (BFF y ms-usuarios lo validan). La semilla se cifra con AES-256-GCM usando el id del usuario como dato asociado, así que copiada a otro usuario no sirve. La respuesta lleva `Cache-Control: no-store` y el código nunca se registra en los logs. |
 
 ### **2.6. Tests**
 
@@ -823,7 +825,7 @@ erDiagram
         varchar nombre "NOT NULL"
         varchar email "NOT NULL"
         varchar password_hash "NOT NULL, bcrypt"
-        bytea totp_secreto_cifrado "NULL hasta HU-10, AES-GCM"
+        bytea totp_secreto_cifrado "AES-GCM, NULL sin token"
         bigint totp_ultimo_paso "NULL, antirreplay"
         smallint intentos_fallidos "NOT NULL DEFAULT 0"
         timestamptz bloqueado_hasta "NULL"
@@ -1005,7 +1007,7 @@ Persona que accede al portal.
 | nombre | `varchar(120)` | NOT NULL | Nombre completo |
 | email | `varchar(160)` | NOT NULL | Correo |
 | password_hash | `varchar(72)` | NOT NULL | Hash bcrypt |
-| totp_secreto_cifrado | `bytea` | NULL | Semilla TOTP cifrada con AES-256-GCM. Es NULL hasta HU-10, porque se cifra con `TOTP_CIPHER_KEY`, que es aleatoria en cada instalación |
+| totp_secreto_cifrado | `bytea` | NULL | Semilla TOTP cifrada con AES-256-GCM (IV de 12 bytes + texto cifrado + tag de 16 bytes; el id del usuario va como dato asociado). No viene en la semilla SQL porque `TOTP_CIPHER_KEY` es aleatoria en cada instalación: ms-usuarios la genera al arrancar con `local` o `demo` para los apoderados (HU-10). NULL para quien no tiene token (Ana) |
 | totp_ultimo_paso | `bigint` | NULL | Último paso TOTP aceptado (antirreplay) |
 | intentos_fallidos | `smallint` | NOT NULL, DEFAULT 0 | Contador de intentos (sin uso: el bloqueo por intentos es un recorte de ADR-0001) |
 | bloqueado_hasta | `timestamptz` | NULL | Fin del bloqueo temporal (sin uso, por el mismo recorte) |
@@ -1523,6 +1525,7 @@ Endpoints públicos del BFF que complementan la especificación anterior. Todos 
 | `GET /api/v1/sesion` | Sí | — | `200 SesionResponse` y renueva la cookie | 401 `NO_AUTENTICADO` |
 | `GET /api/v1/salud` | Sí | — | `200 {estado, servicios}` (503 si alguno está caído) | 401 `NO_AUTENTICADO` |
 | `GET /api/v1/salud/vivo` | No | — | `200 {estado: "UP"}` (healthcheck del BFF) | — |
+| `GET /api/v1/token-virtual` | Sí, **sin renovarla** (HU-10) | — | `200 {codigo, segundosRestantes}` del usuario conectado, con `Cache-Control: no-store`. `codigo` es texto de 6 dígitos (conserva los ceros) y `segundosRestantes` va de 1 a 30 | 401 `NO_AUTENTICADO` · 403 `SIN_FUNCIONALIDAD` (no es APODERADO en la empresa activa) · 404 `TOKEN_VIRTUAL_NO_DISPONIBLE` (ms-usuarios sin el perfil `demo`) · 503 `SERVICIO_NO_DISPONIBLE` |
 
 ```yaml
 SesionResponse:
@@ -1571,7 +1574,9 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | `CARGO_INCONSISTENTE` | 409 | (Interno) El `idOperacion` ya tiene un cargo con otra cuenta u otro monto |
 | `CARGO_REVERSADO` | 409 | (Interno) El cargo de la operación ya fue reversado |
 | `TIEMPO_EXCEDIDO` | 504 | (Interno) Escenario forzado de timeout del core; el cargo no se aplica |
-| `ACCESO_DENEGADO` | 403 | (Interno) Token de servicio fuera de las rutas declaradas, o token de usuario con otro `usuarioId` |
+| `ACCESO_DENEGADO` | 403 | (Interno) Token de servicio fuera de las rutas declaradas, token de usuario con otro `usuarioId`, o `totp/actual` sin ser APODERADO en la empresa activa |
+| `TOTP_NO_CONFIGURADO` | 409 | (Interno) `totp/actual` de un usuario sin semilla, con una semilla ilegible o inexistente |
+| `TOKEN_VIRTUAL_NO_DISPONIBLE` | 404 | El token virtual no existe en esta instalación (ms-usuarios sin el perfil `demo`) |
 | `MONTO_INVALIDO` | 400 | Monto < 1, no entero (texto o decimal) o mayor que 999.999.999.999.999 |
 | `FECHA_FUERA_RANGO` | 400 | Fecha de curse anterior a hoy o posterior a hoy + 15, o fuera del calendario cargado |
 | `OBLIGATORIO` · `VALOR_INVALIDO` · `LONGITUD_INVALIDA` | 400 (en `errores[]`) | Campo ausente o vacío · formato o tipo incorrecto · largo fuera de lo permitido |
@@ -1612,7 +1617,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | HU-07 | Anular operación | Media | 3 | Entrega final |
 | HU-08 | Caducidad automática a las 23:30 | Media | 3 | Entrega final |
 | HU-09 | Cargo programado de operaciones liberadas con fecha futura | Media | 5 | Opcional: solo si sobra tiempo (ADR-0001) |
-| HU-10 | Token virtual (pantalla web; CLI fuera por ADR-0001) | Media | 3 | Entrega final |
+| HU-10 | Token virtual (pantalla web; CLI fuera por ADR-0001) | Media | 3 | ✅ Entrega final: con sesión, solo el código propio y solo para apoderados |
 | HU-11 | Catálogos de feriados y bancos | Alta | 3 | ✅ Entrega 2 (PR #17) |
 | HU-12a | Simulador del core de cuentas (entrega 2: lo necesita HU-03) | Alta | 5 | ✅ Entrega 2 (PR #18) |
 | HU-12b | Simulador de firmas y poderes (entrega final: lo necesita HU-04) | Alta | 3 | ✅ Entrega final |

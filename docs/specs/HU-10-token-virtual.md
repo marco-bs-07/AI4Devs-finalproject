@@ -150,24 +150,24 @@ Característica: Token virtual
 | T2 · `segundosRestantes`: 30 en el inicio del paso, 1 en el último segundo | unit | `TotpTest` |
 | T3 · Ventana: t-1, t y t+1 válidos; t±2 inválido; código erróneo inválido | unit | `TotpTest` |
 | T4 · Antirreplay: un paso ≤ al último usado es inválido; si el código de t+1 ya se usó, el de t es inválido | unit | `TotpTest` |
-| T5 · Casos de uso con puertos en memoria: válido registra el paso; inválido no lo registra; sin semilla → `valido: false`; semilla que no se descifra → `valido: false` | unit | `ValidarTotpUseCaseTest`, `CodigoActualUseCaseTest` |
-| T6 · Aprovisionamiento: genera para NULL y para semillas que no se descifran; no toca las válidas; reinicia el último paso | unit | `AprovisionarSemillasUseCaseTest` |
+| T5 · Casos de uso con puertos en memoria: válido registra el paso; inválido no lo registra; sin semilla → `valido: false`; semilla que no se descifra → `valido: false` | unit | `TotpUseCasesTest` (Validar, CodigoActual) |
+| T6 · Aprovisionamiento: genera para NULL y para semillas que no se descifran; no toca las válidas; reinicia el último paso | unit | `TotpUseCasesTest` (Aprovisionar) |
 | T7 · AES-GCM: ida y vuelta; el texto cifrado es distinto cada vez (IV aleatorio); con otro AAD (otro usuario) o con otra clave falla; una clave de ≠ 32 bytes o vacía impide arrancar | unit | `CifradoAesGcmAdapterTest` |
 | T8 · Con PostgreSQL y el perfil demo: `actual` → `validar` es válido; repetir es inválido; `totp_ultimo_paso` se guarda | integ | `TotpControllerIT` |
 | T9 · Las semillas existen tras el arranque, cifradas (≠ texto plano y de 12+20+16 bytes) | integ | `TotpControllerIT` |
 | T10 · Autorización: otro `{id}` → 403; `actual` con un DELEGADO → 403; sin token → 401; token de servicio → 403 | integ | `TotpControllerIT` |
 | T11 · 400: código de 5 o 7 dígitos, con letras, vacío o ausente | integ | `TotpControllerIT` |
 | T12 · Antirreplay concurrente: 2 validaciones simultáneas del mismo código → una válida | integ | `TotpControllerIT` |
-| T13 · Sin el perfil demo: `actual` → 404; `validar` sigue existiendo | integ | `TotpSinPerfilDemoIT` |
+| T13 · Sin el perfil demo: `actual` → 404; `validar` sigue existiendo | integ | `TotpSinPerfilDemoIT`, `MsUsuariosApplicationIT` |
 | T14 · BFF: con sesión de Carla → 200 y `no-store`, con el JWT de usuario hacia ms-usuarios; Ana → 403 sin llamar al servicio; sin sesión → 401; 404 del servicio → 404 `TOKEN_VIRTUAL_NO_DISPONIBLE`; 5xx, timeout o cuerpo inválido → 503 | unit (supertest) | `tokenVirtual.test.ts`, `usuariosClient.test.ts` |
 | T15 · Frontend: muestra el código agrupado y los segundos; con fake timers, al llegar a 0 vuelve a pedir el código; 404 → mensaje; el menú muestra "Token virtual" solo a los apoderados; el guard redirige a Ana | unit | `token-virtual.spec.ts`, `layout.spec.ts`, `guards.spec.ts` |
 | T16 · E2E: Carla entra, abre "Token virtual" y ve 6 dígitos (solo el escenario feliz; el caso de Ana está en T15) | e2e | `e2e/token-virtual.spec.ts` |
 | T17 · Análisis QA: vectores con ceros a la izquierda (`081804`, `050471`, `005924`); `segundosRestantes` con milisegundos (siempre 1..30); paso > 2^31; usar t y después t-1 → inválido, t+1 → válido | unit | `TotpTest` |
 | T18 · Cifrado: texto corrupto o corto → excepción controlada; clave de 31 o 33 bytes, base64 inválido → no arranca; clave con `\r\n` al final → se recorta | unit | `CifradoAesGcmAdapterTest` |
-| T19 · Aprovisionamiento: dos ejecuciones dan semillas y textos cifrados distintos; el texto cifrado no contiene la semilla en claro; ignora los inactivos y a los que no son apoderados (Ana sin semilla) | unit + integ | `AprovisionarSemillasUseCaseTest`, `TotpControllerIT` |
+| T19 · Aprovisionamiento: dos ejecuciones dan semillas y textos cifrados distintos; el texto cifrado no contiene la semilla en claro; ignora los inactivos y a los que no son apoderados (Ana sin semilla) | unit + integ | `CifradoAesGcmAdapterTest`, `TotpControllerIT` |
 | T20 · La semilla de Carla copiada a Bruno no sirve (AAD) → `valido: false` | integ | `TotpControllerIT` |
 | T21 · Concurrencia con t y t+1 a la vez: nunca quedan los dos inválidos | integ | `TotpControllerIT` |
-| T22 · Perfil `local` sin demo: se aprovisionan semillas, `actual` → 404 con un JWT válido y `validar` existe. Sin perfiles: sin semillas y `validar` → `valido: false` | integ | `TotpSinPerfilDemoIT` |
+| T22 · Perfil `local` sin demo: se aprovisionan semillas, `actual` → 404 con un JWT válido y `validar` existe. Sin perfiles: sin semillas y `validar` → `valido: false` | integ | `TotpSinPerfilDemoIT`, `MsUsuariosApplicationIT` |
 | T23 · 400 de borde: `"000000"` es válido; con espacio, con dígitos Unicode, vacío o ausente → 400; `{id}` no UUID → 400; usuario inexistente → `validar` `false` y `actual` 409 | integ | `TotpControllerIT` |
 | T24 · Logs: el código y la semilla no aparecen nunca (ms-usuarios con `OutputCaptureExtension`; BFF con la redacción de pino) | integ + BFF | `TotpControllerIT`, `tokenVirtual.test.ts` |
 | T25 · BFF: el JWT enviado lleva `sub`, `tipo=APODERADO` y `empresaId`; la ruta **no** emite `Set-Cookie` (decisión 3), y las demás rutas sí; solo un 404 `RECURSO_NO_ENCONTRADO` → 404 | BFF | `tokenVirtual.test.ts`, `usuariosClient.test.ts` |
