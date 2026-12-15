@@ -67,6 +67,13 @@ class SimFirmasPoderesApplicationIT {
                 .containsExactly("poderes");
     }
 
+    /** T12 de la spec HU-12b: sin el perfil local/demo, V2 crea las tablas pero no se carga la semilla. */
+    @Test
+    void sinPerfilLocalNoHaySemilla() {
+        assertThat(jdbc.queryForObject("select count(*) from grupo_poder", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from grupo_miembro", Long.class)).isZero();
+    }
+
     @Test
     void noPuedeLeerOtroSchemaNiCrearEnPublic() {
         assertThatThrownBy(() -> jdbc.queryForObject("select count(*) from usuarios.flyway_schema_history", Long.class))
