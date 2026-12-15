@@ -10,12 +10,13 @@ import type { UsuariosClient } from './clients/usuariosClient';
 import type { Reloj } from './domain/reloj';
 import { correlationId } from './middlewares/correlationId';
 import { manejadorErrores, noEncontrado } from './middlewares/errores';
-import { cargarSesion, requiereSesion } from './middlewares/sesion';
+import { cargarSesion, requiereSesion, requiereSesionSinRenovar } from './middlewares/sesion';
 import { rutasAuth } from './routes/auth';
 import { rutasCatalogos } from './routes/catalogos';
 import { rutasOperaciones } from './routes/operaciones';
 import { rutasSalud } from './routes/salud';
 import { rutasSesion } from './routes/sesion';
+import { rutasTokenVirtual } from './routes/tokenVirtual';
 import type { GestorSesion } from './seguridad/gestorSesion';
 
 export interface Dependencias {
@@ -59,6 +60,7 @@ export function crearApp(deps: Dependencias): Express {
   app.use('/api/v1/sesion', sesion, rutasSesion());
   app.use('/api/v1/catalogos', sesion, rutasCatalogos(deps.catalogos, deps.reloj));
   app.use('/api/v1/operaciones', sesion, rutasOperaciones(deps.operaciones));
+  app.use('/api/v1/token-virtual', requiereSesionSinRenovar, rutasTokenVirtual(deps.usuarios));
   app.use('/api/v1/salud', rutasSalud(deps.servicios, deps.verificarServicio, sesion));
 
   app.use(noEncontrado);

@@ -1,0 +1,27 @@
+<h1>Token virtual</h1>
+
+@switch (estado()) {
+  @case ('vigente') {
+    <section class="token" aria-labelledby="etiqueta-clave">
+      <h2 id="etiqueta-clave">Clave dinámica</h2>
+      <p class="codigo" data-testid="codigo">{{ codigoAgrupado() }}</p>
+      <p class="restante" aria-live="polite">Se renueva en {{ segundos() }} s</p>
+      <mat-progress-bar
+        mode="determinate"
+        [value]="progreso()"
+        aria-label="Tiempo restante de la clave dinámica"
+      />
+      <p class="ayuda">Úsela al firmar operaciones. Cada clave sirve una sola vez.</p>
+    </section>
+  }
+  @case ('cargando') {
+    <p role="status">Obteniendo la clave dinámica…</p>
+  }
+  @case ('no-disponible') {
+    <p role="alert">El token virtual no está disponible en esta instalación</p>
+  }
+  @case ('error') {
+    <p role="alert">No se pudo obtener la clave dinámica. Intente nuevamente.</p>
+    <button mat-flat-button type="button" (click)="reintentar()">Reintentar</button>
+  }
+}

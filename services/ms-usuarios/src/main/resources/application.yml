@@ -45,6 +45,9 @@ tav:
       secreto: ${JWT_INTERNO_SECRET:}
       # Únicas rutas que aceptan el token de servicio del BFF (sub=bff). Fail-closed: ADR-0003.
       rutas-token-servicio: POST /usuarios/autenticar
+  totp:
+    # Clave AES-256-GCM de las semillas TOTP: 32 bytes en base64 (readme §2.5). Sin ella, el servicio no arranca.
+    clave-cifrado: ${TOTP_CIPHER_KEY:}
 
 logging:
   pattern:

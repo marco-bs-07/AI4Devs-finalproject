@@ -16,3 +16,7 @@ export const funcionalidadGuard =
   (funcionalidad: Funcionalidad): CanActivateFn =>
   () =>
     inject(SesionService).tieneFuncionalidad(funcionalidad) || inject(Router).createUrlTree(['/']);
+
+/** Sin ser APODERADO en la empresa activa → inicio (token virtual, HU-10; el BFF vuelve a validar). */
+export const apoderadoGuard: CanActivateFn = () =>
+  inject(SesionService).esApoderado() || inject(Router).createUrlTree(['/']);

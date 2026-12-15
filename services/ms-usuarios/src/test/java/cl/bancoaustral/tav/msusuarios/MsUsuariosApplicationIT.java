@@ -46,6 +46,7 @@ class MsUsuariosApplicationIT {
         registro.add("spring.datasource.username", () -> "usuarios");
         registro.add("spring.datasource.password", () -> CLAVE);
         registro.add("tav.seguridad.jwt-interno.secreto", () -> "secreto-jwt-interno-solo-para-tests-32b");
+        registro.add("tav.totp.clave-cifrado", () -> "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
     }
 
     @Autowired
@@ -56,6 +57,12 @@ class MsUsuariosApplicationIT {
 
     @Autowired
     TestRestTemplate http;
+
+    @Autowired
+    cl.bancoaustral.tav.comun.seguridad.JwtInterno jwt;
+
+    @Autowired
+    org.springframework.context.ApplicationContext contexto;
 
     @Test
     void flywayMigraConElUsuarioDelServicioEnSuSchema() {
@@ -80,6 +87,25 @@ class MsUsuariosApplicationIT {
         var respuesta = http.getForEntity("/cualquier-ruta", String.class);
         assertThat(respuesta.getStatusCode().value()).isEqualTo(401);
         assertThat(respuesta.getBody()).contains("TOKEN_INTERNO_INVALIDO");
+    }
+
+    /** HU-10: sin perfiles no hay semilla ni aprovisionamiento; validar responde false, nunca 500. */
+    @Test
+    void sinPerfilesNoHaySemillasYValidarEsFalso() {
+        assertThat(contexto.getBeanNamesForType(
+                cl.bancoaustral.tav.msusuarios.infrastructure.totp.AprovisionadorSemillas.class)).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from usuario where totp_secreto_cifrado is not null",
+                Integer.class)).isZero();
+        java.util.UUID id = java.util.UUID.randomUUID();
+        var cabeceras = new org.springframework.http.HttpHeaders();
+        cabeceras.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+        cabeceras.setBearerAuth(jwt.firmar(new cl.bancoaustral.tav.comun.seguridad.ContextoUsuario(id, "15975346-8",
+                null, null, "APODERADO", java.util.Set.of())));
+        var respuesta = http.postForEntity("/usuarios/" + id + "/totp/validar",
+                new org.springframework.http.HttpEntity<>("{\"codigo\":\"123456\"}", cabeceras), String.class);
+
+        assertThat(respuesta.getStatusCode().value()).isEqualTo(200);
+        assertThat(respuesta.getBody()).contains("\"valido\":false");
     }
 
     @Test

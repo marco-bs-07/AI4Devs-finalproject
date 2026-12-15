@@ -53,6 +53,7 @@ class UsuariosControllerIT {
         registro.add("spring.datasource.username", () -> "usuarios");
         registro.add("spring.datasource.password", () -> CLAVE);
         registro.add("tav.seguridad.jwt-interno.secreto", () -> "secreto-jwt-interno-solo-para-tests-32b");
+        registro.add("tav.totp.clave-cifrado", () -> "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
     }
 
     @Autowired TestRestTemplate http;

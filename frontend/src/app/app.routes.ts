@@ -1,5 +1,5 @@
 import type { Routes } from '@angular/router';
-import { funcionalidadGuard, invitadoGuard, sesionGuard } from './core/auth/guards';
+import { apoderadoGuard, funcionalidadGuard, invitadoGuard, sesionGuard } from './core/auth/guards';
 
 const enConstruccion = () =>
   import('./features/en-construccion/en-construccion').then((m) => m.EnConstruccion);
@@ -38,6 +38,12 @@ export const routes: Routes = [
         canActivate: [funcionalidadGuard('CONSULTAR')],
         loadComponent: enConstruccion,
         data: { titulo: 'Consultar operaciones' },
+      },
+      {
+        path: 'token-virtual',
+        canActivate: [apoderadoGuard],
+        loadComponent: () =>
+          import('./features/token-virtual/token-virtual').then((m) => m.TokenVirtual),
       },
       {
         path: 'estado',

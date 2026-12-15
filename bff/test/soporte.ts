@@ -4,6 +4,7 @@ import type { Operacion, OperacionesClient } from '../src/clients/operacionesCli
 import type { RegistroOperacion } from '../src/domain/registro';
 import type { VerificarServicio } from '../src/clients/saludClient';
 import type {
+  CodigoTotp,
   EmpresaDeUsuario,
   UsuarioAutenticado,
   UsuariosClient,
@@ -44,11 +45,17 @@ export function usuariosFalso(
     usuarios?: Record<string, UsuarioAutenticado>;
     empresas?: Record<string, EmpresaDeUsuario[]>;
     fallo?: Error;
+    totp?: CodigoTotp | Error;
   } = {},
 ) {
-  const llamadas: { autenticar: { rut: string; password: string }[]; empresas: string[] } = {
+  const llamadas: {
+    autenticar: { rut: string; password: string }[];
+    empresas: string[];
+    totpActual: ContextoInterno[];
+  } = {
     autenticar: [],
     empresas: [],
+    totpActual: [],
   };
   const usuarios = opciones.usuarios ?? { [ANA.rut]: ANA };
   const empresas = opciones.empresas ?? { [ANA.id]: [LOS_ROBLES_ANA] };
@@ -62,6 +69,12 @@ export function usuariosFalso(
       llamadas.empresas.push(usuario.id);
       if (opciones.fallo) throw opciones.fallo;
       return empresas[usuario.id] ?? [];
+    },
+    async totpActual(contexto) {
+      llamadas.totpActual.push(contexto);
+      const totp = opciones.totp ?? { codigo: '081804', segundosRestantes: 17 };
+      if (totp instanceof Error) throw totp;
+      return totp;
     },
   };
   return { client, llamadas };

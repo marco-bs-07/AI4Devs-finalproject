@@ -52,6 +52,23 @@ describe('Layout', () => {
     expect(opcionesMenu()).toEqual(['Registrar', 'Consultar']);
   });
 
+  it('Carla (apoderada) ve Token virtual en el menú (HU-10)', async () => {
+    await renderizar(
+      sesionDe(
+        'Carla Apoderada',
+        'Inversiones Los Robles SpA',
+        ['FIRMAR', 'CONSULTAR'],
+        'APODERADO',
+      ),
+    );
+
+    expect(opcionesMenu()).toEqual(['Firmar', 'Consultar', 'Token virtual']);
+    expect(screen.getByRole('link', { name: 'Token virtual' })).toHaveAttribute(
+      'href',
+      '/token-virtual',
+    );
+  });
+
   it('sin funcionalidades muestra el aviso', async () => {
     await renderizar(sesionDe('Felipe Sinpoder', 'Inversiones Los Robles SpA', []));
 

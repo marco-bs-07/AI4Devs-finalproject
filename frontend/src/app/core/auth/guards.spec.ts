@@ -4,7 +4,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { funcionalidadGuard, invitadoGuard, sesionGuard } from './guards';
+import { apoderadoGuard, funcionalidadGuard, invitadoGuard, sesionGuard } from './guards';
 import { SESION_ANA, sesionDe } from './sesion.fixtures';
 import type { Sesion } from './sesion.model';
 import { SesionService } from './sesion.service';
@@ -27,6 +27,7 @@ async function navegarCon(sesion: Sesion | null, url: string): Promise<string> {
             { path: '', component: Pagina },
             { path: 'firma', canActivate: [funcionalidadGuard('FIRMAR')], component: Pagina },
             { path: 'registro', canActivate: [funcionalidadGuard('REGISTRAR')], component: Pagina },
+            { path: 'token-virtual', canActivate: [apoderadoGuard], component: Pagina },
           ],
         },
       ]),
@@ -68,5 +69,33 @@ describe('guards', () => {
 
   it('con la funcionalidad deja pasar', async () => {
     expect(await navegarCon(SESION_ANA, '/registro')).toBe('/registro');
+  });
+
+  describe('apoderadoGuard (HU-10)', () => {
+    it('Carla (apoderada en la empresa activa) entra al token virtual', async () => {
+      const carla = sesionDe(
+        'Carla Apoderada',
+        'Inversiones Los Robles SpA',
+        ['FIRMAR', 'CONSULTAR'],
+        'APODERADO',
+      );
+      expect(await navegarCon(carla, '/token-virtual')).toBe('/token-virtual');
+    });
+
+    it('Ana (delegada) vuelve al inicio', async () => {
+      expect(await navegarCon(SESION_ANA, '/token-virtual')).toBe('/');
+    });
+
+    it('Elena con Comercial Pacífico (delegada) como empresa activa vuelve al inicio', async () => {
+      const elena = sesionDe('Elena Apoderada', 'Comercial Pacífico Ltda.', [
+        'REGISTRAR',
+        'CONSULTAR',
+      ]);
+      expect(await navegarCon(elena, '/token-virtual')).toBe('/');
+    });
+
+    it('sin sesión lleva a /login', async () => {
+      expect(await navegarCon(null, '/token-virtual')).toBe('/login');
+    });
   });
 });

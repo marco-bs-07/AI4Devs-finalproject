@@ -147,4 +147,77 @@ describe('usuariosClient', () => {
       .catch((e) => e);
     expect(error.problema.status).toBe(503);
   });
+
+  describe('totpActual (HU-10)', () => {
+    const CONTEXTO = {
+      usuarioId: 'a-3',
+      rut: '15975346-8',
+      empresaId: 'e-1',
+      empresaRut: '76123456-0',
+      tipo: 'APODERADO',
+      funcionalidades: ['FIRMAR'],
+    };
+
+    it('envía el JWT del usuario con tipo y empresa, y devuelve solo codigo y segundos', async () => {
+      let claims: jwt.JwtPayload | undefined;
+      let ruta: string | undefined;
+      const url = await servidor((req, _c, res) => {
+        claims = verificar(req.headers.authorization);
+        ruta = req.url;
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ codigo: '005924', segundosRestantes: 30, extra: 'x' }));
+      });
+
+      const totp = await crearUsuariosClient(url, firmador, 1000).totpActual(CONTEXTO);
+
+      expect(totp).toEqual({ codigo: '005924', segundosRestantes: 30 });
+      expect(ruta).toBe('/usuarios/a-3/totp/actual');
+      expect(claims).toMatchObject({ sub: 'a-3', tipo: 'APODERADO', empresaId: 'e-1' });
+    });
+
+    it('404 RECURSO_NO_ENCONTRADO (sin perfil demo) → 404 TOKEN_VIRTUAL_NO_DISPONIBLE', async () => {
+      const url = await servidor((_r, _c, res) =>
+        res.writeHead(404).end(JSON.stringify({ status: 404, codigo: 'RECURSO_NO_ENCONTRADO' })),
+      );
+      const error = await crearUsuariosClient(url, firmador, 1000)
+        .totpActual(CONTEXTO)
+        .catch((e) => e);
+      expect(error.problema).toMatchObject({ status: 404, codigo: 'TOKEN_VIRTUAL_NO_DISPONIBLE' });
+    });
+
+    it.each([
+      ['otro 404', 404, { codigo: 'OTRO' }],
+      ['404 sin cuerpo', 404, null],
+      ['409 TOTP_NO_CONFIGURADO', 409, { codigo: 'TOTP_NO_CONFIGURADO' }],
+      ['400', 400, { status: 400, codigo: 'SOLICITUD_INVALIDA' }],
+      ['403', 403, { codigo: 'ACCESO_DENEGADO' }],
+      ['500', 500, {}],
+      ['200 con codigo numérico', 200, { codigo: 81804, segundosRestantes: 10 }],
+      ['200 con 5 dígitos', 200, { codigo: '81804', segundosRestantes: 10 }],
+      ['200 con segundos fuera de rango', 200, { codigo: '081804', segundosRestantes: 31 }],
+      ['200 con cuerpo no JSON', 200, 'no-json'],
+    ])('%s → 503 sin el cuerpo en la causa', async (_n, status, cuerpo) => {
+      const url = await servidor((_r, _c, res) =>
+        res.writeHead(status).end(typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo)),
+      );
+      const error = await crearUsuariosClient(url, firmador, 1000)
+        .totpActual(CONTEXTO)
+        .catch((e) => e);
+      expect(error).toBeInstanceOf(ProblemaHttp);
+      expect(error.problema).toMatchObject({ status: 503, codigo: 'SERVICIO_NO_DISPONIBLE' });
+      expect(error.causa).not.toContain('81804');
+    });
+
+    it('timeout → 503', async () => {
+      const url = await servidor((_r, _c, res) =>
+        setTimeout(() => res.writeHead(200).end('{}'), 400),
+      );
+      const error = await crearUsuariosClient(url, firmador, 100)
+        .totpActual(CONTEXTO)
+        .catch((e) => e);
+      expect(error.problema.status).toBe(503);
+      srv?.closeAllConnections();
+    });
+  });
 });
