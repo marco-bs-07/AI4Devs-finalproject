@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: m2-${{ matrix.servicio }}-${{ hashFiles('services/**/pom.xml') }}
+          key: m2-${{ matrix.servicio }}-${{ hashFiles('services/**/pom.xml', 'services/.mvn/wrapper/maven-wrapper.properties') }}
           restore-keys: |
             m2-${{ matrix.servicio }}-
             m2-
@@ -84,7 +84,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.m2/repository
-          key: m2-${{ matrix.servicio }}-${{ hashFiles('services/**/pom.xml') }}
+          key: m2-${{ matrix.servicio }}-${{ hashFiles('services/**/pom.xml', 'services/.mvn/wrapper/maven-wrapper.properties') }}
 
   node:
     name: ${{ matrix.modulo }}
