@@ -94,6 +94,29 @@ class SemillaLiberacionIT extends BaseOperacionesIT {
                 LocalDate.class)).containsExactly(esperada);
     }
 
+    /**
+     * El cálculo de la fecha de la semilla con un "hoy" fijo: se ejecuta el mismo CTE del script V1001 reemplazando
+     * solo el "hoy" de la base (T13: fin de semana, feriados encadenados y el 31-12, feriado bancario).
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "2026-12-15, 2026-12-15",   // martes hábil: el mismo día
+        "2026-12-19, 2026-12-21",   // sábado → lunes
+        "2026-12-25, 2026-12-28",   // Navidad (viernes) → lunes
+        "2026-12-31, 2027-01-04",   // 31-12 y 1-1 feriados, luego fin de semana
+        "2027-09-17, 2027-09-20"})  // Fiestas Patrias (viernes a domingo) → lunes
+    void laFechaDeLaSemillaEsElPrimerDiaHabilDesdeHoy(String hoy, String esperada) throws Exception {
+        String script = new String(getClass().getResourceAsStream("/db/seed/V1001__semilla_liberacion.sql")
+                .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        String hoyReal = "(now() AT TIME ZONE 'America/Santiago')::date";
+        assertThat(script).contains(hoyReal);
+        String cte = script.substring(script.indexOf("WITH feriados"), script.indexOf("SELECT v.id::uuid"))
+                .replace(hoyReal, "DATE '" + hoy + "'");
+
+        assertThat(jdbc.queryForObject(cte + " SELECT fecha FROM fecha_curse", LocalDate.class))
+                .isEqualTo(LocalDate.parse(esperada));
+    }
+
     @Test
     void conviveConLaSemillaDeLaFirma() {
         assertThat(flyway.info().applied()).extracting(m -> m.getVersion().getVersion()).contains("1000", "1001");

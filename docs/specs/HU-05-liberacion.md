@@ -261,7 +261,7 @@ Mensajes por operación:
 
 ## Decisiones técnicas
 - **T1 · Tiempos.**
-  - Peor caso de una operación en curso: lectura 2 s + EN_PROCESO + cargo 4 s (connect 1 s + read 3 s) + reversa 3 s + guardado ≈ 9–10 s.
+  - Peor caso de una operación en curso: lectura 2 s + EN_PROCESO + cargo 4 s (connect 1 s + read 3 s) + reversa 4 s (connect 1 s + read 3 s) + guardado ≈ 10–11 s. Corrección de la revisión adversarial: con la base saturada a la vez (espera de conexión de Hikari de 2 s por transacción) el peor caso puede llegar a ≈ 25 s; el BFF respondería 503 a los 20 s, el frontend recarga la bandeja y lo procesado queda guardado. Se acepta como riesgo.
   - Con un presupuesto de 8 s, el lote termina en ≈ 18 s como máximo. Por eso el BFF usa 20 s **solo para la liberación**; el resto de las rutas sigue con 10 s.
   - Un lote sano de 10 tarda < 1 s.
 - **T2 · JDBC y transacción por método** en el adaptador de la liberación, igual que en la firma (ADR-0005). No hace falta un ADR nuevo.

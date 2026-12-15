@@ -140,7 +140,8 @@ describe('BandejaLiberacion (spec HU-05, T16)', () => {
       }),
     );
 
-    expect(screen.getByRole('alert').textContent).toContain(
+    // Aviso estático (role=status): no se vuelve a anunciar como alerta en cada recarga
+    expect(screen.getByRole('status').textContent).toContain(
       'Después de las 16:00 solo se pueden liberar operaciones con fecha de curse futura',
     );
     // Deshabilitada: el navegador ni siquiera deja hacer clic (pointer-events: none)
