@@ -2201,3 +2201,19 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
   - Felipe mantiene el token: es apoderado (tipo de usuario) aunque no tenga grupos de poder, y lo necesita para llegar a `SIN_PODERES` en HU-04.
 - **Revisión:** el revisor aprobó con 9 hallazgos, todos corregidos. Los principales eran tests que no podían fallar (inactivos, aleatoriedad de las semillas, logs) y que las semillas se generaban con el servidor ya escuchando.
 - **Merge:** 2026-12-14, en `final-project-marco-bello`.
+
+**Pull Request 8 · [#26](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/26) · HU-04: firma de operaciones en lote con clave dinámica**
+
+- **Qué incluye:**
+  - ms-operaciones: `POST /operaciones/firmas` (lote de 1 a 10, cada operación evaluada contra sim-firmas-poderes en su propia transacción, con bloqueo optimista y un reintento), `GET /operaciones/bandeja-firma`, tabla `firma` (V4) y semilla de 4 operaciones de Los Robles;
+  - BFF: `POST /api/v1/operaciones/firmas`, que valida autorización, lote y TOTP (HU-10) antes de llamar al servicio, y `GET /api/v1/operaciones/bandeja-firma`;
+  - frontend: bandeja `/firma`, diálogo de la clave dinámica y resultado por operación;
+  - ADR-0004 (semilla de Flyway con `out-of-order`) y ADR-0005 (transacciones del adaptador JDBC de la firma).
+- **Decisiones de Marco:**
+  - no se firman operaciones con fecha de curse vencida ni las de hoy desde las 16:00, porque ya no se podrían liberar;
+  - las operaciones que el usuario ya firmó no aparecen en su bandeja;
+  - todos los rechazos quedan en el historial como `FIRMA_RECHAZADA`;
+  - semilla de demo con fechas relativas;
+  - la bandeja no filtra por los poderes del usuario: los evalúa el simulador al firmar.
+- **Revisión:** la primera pasada del revisor bloqueó el PR, sobre todo por falta de evidencia: los IT y el E2E no se habían ejecutado porque Docker no estaba disponible. Señaló además dos fallas de RN-14: una caída de la base abortaba el lote entero y el lote no tenía presupuesto de tiempo. La segunda pasada aprobó sin bloqueantes. Se corrigieron 19 de los 21 hallazgos y 2 quedaron justificados. Evidencia: 123 unitarios + 106 IT, BFF 289, frontend 128 y E2E 8/8.
+- **Merge:** 2026-12-15, en `final-project-marco-bello`.
