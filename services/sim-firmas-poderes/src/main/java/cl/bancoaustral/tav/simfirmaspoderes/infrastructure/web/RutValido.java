@@ -12,7 +12,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * RUT en el formato del sistema con módulo 11 ({@link Rut}). Null y vacío se consideran válidos: los informa
+ * RUT en el formato del sistema con módulo 11 ({@link Rut}). Null, vacío o solo espacios se consideran válidos: los informa
  * {@code @NotNull}/{@code @NotBlank}, para que cada campo tenga un solo error. Así el DV se valida junto con el resto
  * de los campos, en un único 400 (revisión adversarial HU-12b, hallazgos 3 y 4).
  */
@@ -30,7 +30,7 @@ public @interface RutValido {
     class Validador implements ConstraintValidator<RutValido, String> {
         @Override
         public boolean isValid(String valor, ConstraintValidatorContext contexto) {
-            if (valor == null || valor.isEmpty()) {
+            if (valor == null || valor.isBlank()) {
                 return true;
             }
             try {

@@ -14,7 +14,7 @@ import java.util.List;
  * ausente o null equivale a [] (spec HU-12b).
  */
 public record EvaluarFirmaRequest(
-        @NotBlank @Pattern(regexp = "^([0-9]{1,20})?$") String cuenta,
+        @NotBlank @Pattern(regexp = "^(\\s*|[0-9]{1,20})$") String cuenta,
         @NotNull @Min(1) @Max(EvaluarFirmaRequest.MONTO_MAXIMO) Long monto,
         @NotBlank @RutValido String rutFirmante,
         @Size(max = EvaluarFirmaRequest.MAXIMO_PREVIOS) List<@NotBlank @RutValido String> firmantesPrevios) {

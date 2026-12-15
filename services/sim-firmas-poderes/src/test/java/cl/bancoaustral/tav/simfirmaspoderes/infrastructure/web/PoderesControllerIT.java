@@ -169,6 +169,9 @@ class PoderesControllerIT extends BasePostgresIT {
             "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-2\",\"firmantesPrevios\":[\"15.975.346-8\"]} | firmantesPrevios[0]:VALOR_INVALIDO",
             "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-2\",\"firmantesPrevios\":[\"10000013-k\"]} | firmantesPrevios[0]:VALOR_INVALIDO",
             "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"\"}                  | rutFirmante:OBLIGATORIO",
+            "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"  \"}                | rutFirmante:OBLIGATORIO",
+            "{\"cuenta\":\" \",\"monto\":1,\"rutFirmante\":\"13579246-2\"}                  | cuenta:OBLIGATORIO",
+            "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-2\",\"firmantesPrevios\":[\"  \"]} | firmantesPrevios[0]:OBLIGATORIO",
             "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-2\",\"firmantesPrevios\":[\"15975346-8\",null]} | firmantesPrevios[1]:OBLIGATORIO",
     })
     void validacionDeCampos(String json, String error) {
