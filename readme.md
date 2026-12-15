@@ -107,7 +107,7 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 - La operación queda en estado **REGISTRADA**. Las operaciones **no se pueden editar**.
 
 **F3. Firma de operaciones** (funcionalidad `FIRMAR`; solo apoderados)
-- Bandeja con las operaciones en **REGISTRADA** o **FIRMA PARCIAL** que el usuario puede firmar ahora y que **aún no firmó**.
+- Bandeja con las operaciones en **REGISTRADA** o **FIRMA PARCIAL** de la empresa activa que todavía se pueden firmar (fecha no vencida y, si es hoy, antes de las 16:00) y que el usuario **aún no firmó**. No se filtra por los poderes del usuario: si no los tiene, la firma se rechaza con `SIN_PODERES`.
 - **Fechas:** no se firma una operación con fecha de curse vencida (`ESTADO_INVALIDO`, "La fecha de curse ya pasó") ni, desde las **16:00**, una con fecha de curse de hoy (`CORTE_HORARIO`): ya no se podría liberar. Ninguna de las dos aparece en la bandeja.
 - Se firma una operación o un **lote de hasta 10**, con validación de **TOTP**.
 - Cada firma la evalúa el simulador de **Firmas, Sociedades y Poderes**:
@@ -1855,7 +1855,7 @@ Característica: Firma de operaciones
 ```
 
 **Notas**
-- La bandeja muestra las operaciones REGISTRADA y FIRMA_PARCIAL de la empresa activa que el usuario puede firmar ahora. Las que **ya firmó no aparecen** (decisión de Marco, spec HU-04), ni las vencidas o las de hoy desde las 16:00 (F3).
+- La bandeja muestra las operaciones REGISTRADA y FIRMA_PARCIAL de la empresa activa que todavía se pueden firmar, sin filtrar por los poderes del usuario (los evalúa sim-firmas-poderes al firmar; confirmado por Marco en la revisión). Las que **ya firmó no aparecen** (decisión de Marco, spec HU-04), ni las vencidas o las de hoy desde las 16:00 (F3).
 - Cada operación del lote se procesa en su propia transacción, con bloqueo optimista (la versión va en el `UPDATE`). Si hay conflicto de concurrencia, se reintenta una vez releyendo las firmas; si vuelve a fallar → `ESTADO_INVALIDO`.
 - Si el simulador de poderes no responde, esa operación y las siguientes del lote responden `SERVICIO_NO_DISPONIBLE` sin volver a llamarlo (salvo las que ya fallan por una validación local).
 - Las firmas rechazadas se guardan en el historial como `FIRMA_RECHAZADA`, con el motivo.

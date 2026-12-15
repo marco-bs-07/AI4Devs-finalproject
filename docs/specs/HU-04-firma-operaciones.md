@@ -5,7 +5,7 @@ Issue: #9 · Rama: `hu-04-firma-operaciones` · Reglas: RN-07 a RN-15 (y RN-16 a
 **Entra:**
 - **ms-operaciones:**
   - `POST /operaciones/firmas`: firma en lote (1 a 10), cada operación en su propia transacción y evaluada contra sim-firmas-poderes;
-  - `GET /operaciones/bandeja-firma`: lo que el usuario puede firmar ahora (decisiones 1 y 2);
+  - `GET /operaciones/bandeja-firma`: las operaciones firmables ahora que el usuario aún no firmó, sin filtrar por sus poderes (decisiones 1 y 2; confirmado por Marco en la revisión adversarial);
   - tabla `firma` (V4) y semilla de 4 operaciones de Los Robles (decisión 3).
 - **BFF:**
   - `POST /api/v1/operaciones/firmas`: valida la funcionalidad y el tipo, después el formato del lote, después el TOTP (ms-usuarios, HU-10), y solo entonces llama a ms-operaciones;
