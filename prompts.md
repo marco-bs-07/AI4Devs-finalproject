@@ -399,33 +399,7 @@ Necesito que puedas guardar esta conversación, ya que estaremos iterando varias
 
 En la puerta 1 el asistente presenta la spec (`docs/specs/HU-NN-*.md`) y una lista de dudas de negocio que no puede resolver solo. Las respuestas de Marco corrigen o completan la propuesta antes de escribir código.
 
-**Prompt 1:** HU-12a (simulador del core de cuentas): reglas de cargo, bloqueo, saldo y reversa.
-
-```text
-revisé el archivo HU-12a-core-cuentas.md
-Tengo una sola observación, los rut no se manejan con puntos ni guiones.
-
-Sobre los puntos que debo decidir:
-1.- Cuenta que no responde
-Si el servicio no responde, NO aplica el cargo.
-
-2.- Cuenta bloqueada en el catálogo
-El escenario que se podria dar es el siguiente:
-Cuado se realió el registro, la cuenta estaba activa, pero cuando el usuario fue a liberar la operación, esa cuenta estaba bloqueada, el servicio que "valida" esa condición es el servicio core que realiza el cargo, eso se controla en el core de cuentas corrientes.
-
-3.- Quién ve el catálogo de cuentas con saldos
-no me queda claro el caso que planteas, sé mas detallado.
-El saldo de la cuenta solo se visualiza en la acción de liberar, en el registro y firma no se considera el saldo.
-
-4.- Reversa sobre una cuenta que se bloqueó después del cargo
-es muy raro ese caso, diria que casi imposible, si la cuenta permitió el cargo, debe permitir una reversa.
-Descarta esa condición.
-```
-
-**Resultado:** la spec quedó con: timeout del core = cargo no aplicado; el catálogo de cuentas no muestra ni filtra por estado (el bloqueo se valida al cargar); el catálogo del BFF no expone saldo; la reversa siempre se permite.
-**Criterio humano:** Marco descartó la regla propuesta de bloquear reversas, movió la validación del bloqueo al momento del cargo (como ocurre en el core real) y limitó la visibilidad del saldo a la liberación. Sobre el formato del RUT, tras ver que la propuesta usaba guion, decidió mantenerlo: *"sobre el rut, dejalo como esta, que acepte guion"* (sin puntos, con guion).
-
-**Prompt 2:** HU-03 (registro de transferencias): corte horario, misma cuenta y duplicados.
+**Prompt 1:** HU-03 (registro de transferencias): corte horario, misma cuenta y duplicados.
 
 ```text
 Decisiones solicitadas:
@@ -446,7 +420,7 @@ En el proceso de firma y liberación el mismo usuario debería controlar la situ
 **Resultado:** la spec agregó el error de negocio `CORTE_HORARIO` (fecha de hoy desde las 16:00, hora de Chile) y el campo `fechaMinimaCurse` en el catálogo de feriados para el datepicker; el error `CUENTA_ABONO_IGUAL_CARGO` (mismo banco y misma cuenta); y descartó el control de duplicados.
 **Criterio humano:** el readme no resolvía estos tres casos. Marco fijó el comportamiento: el corte de las 16:00 rechaza el registro (no lo corre al día siguiente en silencio), permite transferir entre dos cuentas distintas del mismo cliente y deja el control de duplicados al usuario en la firma y la liberación.
 
-**Prompt 3:** HU-10 (token virtual): quién ve el código y desde dónde.
+**Prompt 2:** HU-10 (token virtual): quién ve el código y desde dónde.
 
 ```text
 el pr #23 quedó mergeado.
@@ -455,3 +429,12 @@ Continua con la siguiente hdu
 
 **Resultado:** vía la skill `implementar-hu`, el asistente tomó HU-10 y, antes de escribir la spec, preguntó cómo se accede al token. Recomendó la versión del readme y del issue: una pantalla **sin sesión** en la que se elige el usuario de una lista (como la app de token del celular), con el BFF llamando a ms-usuarios con el token de servicio.
 **Criterio humano:** Marco rechazó la opción recomendada y eligió **"Con sesión, solo el propio código"**: exige login y muestra únicamente el código del usuario conectado; para firmar como Diego hay que entrar como Diego. Es más segura y realista, y obligó a corregir el readme ("elegir el usuario") y el alcance del issue. En la misma ronda y en la puerta 1 fijó además que el token es solo para apoderados (evaluado en la empresa activa) y que consultarlo no renueva la sesión. Tras la implementación, cuestionó que Felipe viera el token *("eso es una contradicción de negocio, explicamela con detalle")*; con la explicación (tipo de usuario apoderado ≠ poderes por cuenta, y Felipe necesita el token para llegar a `SIN_PODERES` en HU-04) decidió mantenerlo.
+
+**Prompt 3:** HU-04 (firma de operaciones): operaciones vencidas y firma después de las 16:00.
+
+```text
+una operacion no puede quedar registrada con fecha de curse pasada, eso lo debe controlar el front y luego el backend.  Sobre la firma después de las 16:00 hrs en una operación con fecha del día no tiene sentido, ya que la liberación no se podrá realizar.
+```
+
+**Resultado:** vía la skill `implementar-hu`, la spec agregó dos rechazos locales que no llaman al simulador de poderes: la fecha de curse vencida (`ESTADO_INVALIDO`, "La fecha de curse ya pasó") y la fecha de hoy desde las 16:00 (`CORTE_HORARIO`). Las dos operaciones también se ocultan en la bandeja de firma.
+**Criterio humano:** el asistente preguntó qué hacer con estos casos porque el job de caducidad (HU-08) todavía no existe. Marco fijó la regla desde el negocio: no tiene sentido firmar lo que ya no se podrá liberar. En la misma ronda decidió ocultar en la bandeja las operaciones que el usuario ya firmó (el readme proponía mostrarlas marcadas), registrar en el historial **todos** los rechazos (el ticket TAV-BE-04 solo registraba dos) y aprobó los textos de resultado. En la revisión adversarial, el revisor propuso filtrar la bandeja por los poderes del usuario. Marco lo descartó (*"sobre el hallazgo #15, esta bien el comportamiento"*): los poderes los evalúa el simulador al firmar.
