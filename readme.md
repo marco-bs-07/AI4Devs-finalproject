@@ -2123,3 +2123,17 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
   - el `analista-qa` verificó a mano los resultados esperados antes de la puerta 1;
   - el revisor encontró 10 hallazgos menores en dos pasadas. El principal: un grupo corrupto en la base respondía 500 a toda la cuenta; ahora se descarta con un WARN.
 - **Merge:** 2026-12-14, en `final-project-marco-bello`.
+
+**Pull Request 7 · [#24](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/24) · HU-10: token virtual (pantalla web)**
+
+- **Qué incluye:**
+  - ms-usuarios: TOTP RFC 6238 con el JDK, semillas cifradas con AES-256-GCM que se generan al arrancar con `local`/`demo`, `POST /usuarios/{id}/totp/validar` (ventana ±1 y antirreplay atómico, para HU-04) y `GET /usuarios/{id}/totp/actual` (solo con el perfil `demo`);
+  - BFF: `GET /api/v1/token-virtual`, con sesión pero sin renovarla;
+  - frontend: pantalla "Token virtual" con cuenta regresiva y renovación automática, y su opción de menú solo para apoderados.
+- **Decisiones de Marco:**
+  - con sesión, solo el código propio: corrige el "elegir el usuario" del readme y del issue, que proponía la IA;
+  - solo para apoderados, evaluado en la empresa activa;
+  - consultar el token no renueva la sesión;
+  - Felipe mantiene el token: es apoderado (tipo de usuario) aunque no tenga grupos de poder, y lo necesita para llegar a `SIN_PODERES` en HU-04.
+- **Revisión:** el revisor aprobó con 9 hallazgos, todos corregidos. Los principales eran tests que no podían fallar (inactivos, aleatoriedad de las semillas, logs) y que las semillas se generaban con el servidor ya escuchando.
+- **Merge:** 2026-12-14, en `final-project-marco-bello`.
