@@ -23,8 +23,10 @@ class SeguridadPoderesIT extends BasePostgresIT {
     String token(String tipo) {
         return switch (tipo) {
             case "ninguno" -> null;
-            case "vencido" -> new JwtInterno(SECRETO,
-                    Clock.fixed(Instant.now().minus(Duration.ofMinutes(10)), ZoneId.of("UTC"))).firmar(carla());
+            // Emitido hace más que la vigencia + la tolerancia de tav-comun: vencido sea cual sea la vigencia.
+            case "vencido" -> new JwtInterno(SECRETO, Clock.fixed(Instant.now()
+                    .minus(JwtInterno.VIGENCIA).minus(JwtInterno.TOLERANCIA_RELOJ).minus(Duration.ofMinutes(1)),
+                    ZoneId.of("UTC"))).firmar(carla());
             case "otra-firma" -> new JwtInterno("otro-secreto-de-32-bytes-o-mas-para-test", Clock.systemUTC())
                     .firmar(carla());
             case "servicio" -> jwt.firmarDeServicio();

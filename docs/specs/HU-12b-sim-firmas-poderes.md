@@ -79,7 +79,7 @@ Característica: Simulador de firmas y poderes
   Escenario: Grupos de una cuenta (propuesto)
     Cuando se consulta GET /poderes/cuentas/0011223344
     Entonces se devuelven los 3 grupos (vigentes y no vigentes, con su marca), ordenados por límite y nombre,
-      cada uno con sus miembros {rut, nombre} ordenados por RUT
+      cada uno con sus miembros {rut, nombre} ordenados por el número del RUT
     Y una cuenta sin grupos responde 200 []
 
   Escenario: Seguridad (propuesto)
@@ -98,11 +98,11 @@ Característica: Simulador de firmas y poderes
   - **FIRMA_PARCIAL informa el grupo pendiente** (decisión 3): es el grupo del firmante que cubre el monto (`Gf` con límite ≥ monto, todos incompletos), con el mismo desempate. Siempre existe, porque si no hubiera ninguno el resultado sería MONTO_EXCEDIDO. Así la UI puede mostrar "faltan firmas del grupo Directorio", como en el wireframe de §1.3.
 - **application:**
   - puerto `GrupoPoderRepositoryPort` con `buscarPorCuenta(cuenta)`;
-  - `EvaluarFirmaUseCase`: carga los grupos, filtra los vigentes y delega en `EvaluadorFirma`. No guarda nada: es **sin estado**;
+  - `EvaluarFirmaUseCase`: carga los grupos de la cuenta y delega en `EvaluadorFirma`, que descarta los no vigentes. No guarda nada: es **sin estado**;
   - `ListarGruposUseCase`.
 - **infrastructure:**
-  - persistence: `GrupoPoderJpaEntity` con `@OneToMany` hacia `GrupoMiembroJpaEntity` (PK compuesta), su repositorio (con `fetch join` de los miembros) y `GrupoPoderRepositoryAdapter`;
-  - web: `PoderesController` (`POST /poderes/evaluar-firma`, `GET /poderes/cuentas/{cuenta}`), los DTO `EvaluarFirmaRequest`, `EvaluacionResponse` y `GrupoResponse`, y `ManejadorErroresPoderes`;
+  - persistence: `GrupoPoderJpaEntity` con `@OneToMany` hacia `GrupoMiembroJpaEntity` (PK compuesta), ambos `@Immutable`, su repositorio (con `fetch join` de los miembros) y `GrupoPoderRepositoryAdapter`. El adaptador **descarta con WARN** los grupos que no cumplen las invariantes del dominio (sin miembros o con un RUT inválido), para que un dato corrupto no convierta en 500 la evaluación del resto de la cuenta;
+  - web: `PoderesController` (`POST /poderes/evaluar-firma`, `GET /poderes/cuentas/{cuenta}`), los DTO `EvaluarFirmaRequest`, `EvaluacionResponse` y `GrupoResponse`, y la restricción `@RutValido` (módulo 11 como Bean Validation, para que todos los errores salgan en un único 400). No hace falta un manejador propio: los errores los mapea `ManejadorErroresComun` de `tav-comun`;
   - config: `CasosDeUsoConfig` y `ClockConfig` (ya existe; el simulador no usa la hora).
 - **JSON estricto**, igual que en sim-core-cuentas: `allow-coercion-of-scalars=false` y `accept-float-as-int=false`. Así, un monto `"100"`, `1.5` o `1e6` responde 400. Un número fuera del rango de `long` responde 400, nunca 500. Los campos desconocidos (por ejemplo `rutEmpresa`) se ignoran, igual que en el core.
 - **Comparaciones:** la cuenta se compara como texto, sin normalizar ceros (`11223344` ≠ `0011223344`). El desempate por nombre usa `String.compareTo`; los nombres de la semilla no tienen tildes.
@@ -178,10 +178,10 @@ POST /poderes/evaluar-firma
    - contratos de §2.2 (validaciones, `grupo` como nombre y grupo pendiente en PARCIAL, `[]`);
    - §4: descripción de `grupo` en `LoteFirmaResponse` (decisión 3);
    - §1.2.2 F3: la frase de los firmantes de grupos distintos (decisión 4);
-   - §7 con la entrada del PR del CI y la de este PR.
+   - §7: las entradas del PR del CI y de este PR se agregan **después del merge** (fase 7 de `implementar-hu`), cuando el número y el contenido ya son definitivos.
 
 ## Dudas y supuestos
-**Decisiones de Marco (puerta 1, 2026-12-15):**
+**Decisiones de Marco (puerta 1, 2026-12-14):**
 1. **Poderes en las 4 cuentas de Los Robles:** los mismos 3 grupos en `0011223344` a `0011223347`. HU-05 necesita operaciones FIRMADAS en las cuentas de saldo insuficiente, bloqueada y timeout.
 2. **Comercial Pacífico sin grupos:** no tiene apoderados. Sus operaciones se registran, pero firmarlas da SIN_PODERES.
 3. **FIRMA_PARCIAL informa el grupo pendiente** en `grupo`, para el texto del wireframe "faltan firmas del grupo Directorio". Cambia la descripción de `grupo` en §2.2 y §4.

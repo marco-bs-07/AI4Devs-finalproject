@@ -107,6 +107,21 @@ class PoderesControllerIT extends BasePostgresIT {
                         .get("vigente").asBoolean()).isFalse();
     }
 
+    /** Revisión adversarial, hallazgo 1: un grupo corrupto en la BD no rompe la evaluación del resto. */
+    @Test
+    void grupoSinMiembrosOConRutInvalidoSeDescartaSinError500() {
+        jdbc.update("insert into grupo_poder values ('99999999-0000-4000-8000-000000000002', ?, '76123456-0', "
+                + "'Vacío', 'INDIVIDUAL', 500000000, true)", CUENTA_PRUEBA);
+        jdbc.update("insert into grupo_poder values ('99999999-0000-4000-8000-000000000003', ?, '76123456-0', "
+                + "'Corrupto', 'INDIVIDUAL', 500000000, true)", CUENTA_PRUEBA);
+        jdbc.update("insert into grupo_miembro values ('99999999-0000-4000-8000-000000000003', '13579246-3', 'X')");
+        jdbc.update("insert into grupo_poder values ('99999999-0000-4000-8000-000000000004', ?, '76123456-0', "
+                + "'Sano', 'INDIVIDUAL', 50000000, true)", CUENTA_PRUEBA);
+        jdbc.update("insert into grupo_miembro values ('99999999-0000-4000-8000-000000000004', ?, 'Bruno')", BRUNO);
+
+        esperar(cuerpo(CUENTA_PRUEBA, 10_000_000, BRUNO), "FIRMA_COMPLETA", "Sano");
+    }
+
     @Test
     void evaluarNoModificaDatos() {
         int grupos = filas("grupo_poder");
@@ -151,13 +166,24 @@ class PoderesControllerIT extends BasePostgresIT {
             "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-3\"}         | rutFirmante:VALOR_INVALIDO",
             "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"10000013-k\"}         | rutFirmante:VALOR_INVALIDO",
             "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-2\",\"firmantesPrevios\":[\"15975346-9\"]} | firmantesPrevios[0]:VALOR_INVALIDO",
+            "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-2\",\"firmantesPrevios\":[\"15.975.346-8\"]} | firmantesPrevios[0]:VALOR_INVALIDO",
+            "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-2\",\"firmantesPrevios\":[\"10000013-k\"]} | firmantesPrevios[0]:VALOR_INVALIDO",
+            "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"\"}                  | rutFirmante:OBLIGATORIO",
             "{\"cuenta\":\"0011223344\",\"monto\":1,\"rutFirmante\":\"13579246-2\",\"firmantesPrevios\":[\"15975346-8\",null]} | firmantesPrevios[1]:OBLIGATORIO",
     })
     void validacionDeCampos(String json, String error) {
         var r = evaluar(json);
         assertThat(r.getStatusCode().value()).isEqualTo(400);
         assertThat(r.getBody().get("codigo").asText()).isEqualTo("SOLICITUD_INVALIDA");
-        assertThat(campos(r.getBody())).contains(error.trim());
+        assertThat(campos(r.getBody())).containsExactly(error.trim());
+    }
+
+    @Test
+    void todosLosErroresVanEnUnSolo400() {
+        var r = evaluar("{\"cuenta\":\"0011223344\",\"monto\":0,\"rutFirmante\":\"13579246-3\"}");
+        assertThat(r.getStatusCode().value()).isEqualTo(400);
+        assertThat(campos(r.getBody()))
+                .containsExactlyInAnyOrder("monto:VALOR_INVALIDO", "rutFirmante:VALOR_INVALIDO");
     }
 
     @Test
@@ -178,7 +204,11 @@ class PoderesControllerIT extends BasePostgresIT {
     @ParameterizedTest
     @ValueSource(strings = {"", "no es json", "[]"})
     void cuerpoVacioONoJsonEs400(String json) {
-        assertThat(evaluar(json).getStatusCode().value()).isEqualTo(400);
+        var r = evaluar(json);
+        assertThat(r.getStatusCode().value()).isEqualTo(400);
+        assertThat(r.getBody().get("codigo").asText()).isEqualTo("SOLICITUD_INVALIDA");
+        // Sin errores por campo: el manejador común omite errores[] cuando la lista está vacía.
+        assertThat(r.getBody().path("errores").isMissingNode() || r.getBody().path("errores").isEmpty()).isTrue();
     }
 
     // --- T11: consulta de grupos

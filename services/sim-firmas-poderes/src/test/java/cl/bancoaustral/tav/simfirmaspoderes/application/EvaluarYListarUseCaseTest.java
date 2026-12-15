@@ -74,11 +74,12 @@ class EvaluarYListarUseCaseTest {
     }
 
     @Test
-    void listarOrdenaGruposPorLimiteYNombreYMiembrosPorRut() {
+    void listarOrdenaGruposPorLimiteYNombreYMiembrosPorNumeroDeRut() {
         var detalle = List.of(
                 new DetalleGrupo("Directorio", TipoGrupo.CONJUNTO, 500_000_000, true, List.of(
                         new DetalleGrupo.Miembro("16482937-5", "Diego Apoderado"),
-                        new DetalleGrupo.Miembro("15975346-8", "Carla Apoderada"))),
+                        new DetalleGrupo.Miembro("15975346-8", "Carla Apoderada"),
+                        new DetalleGrupo.Miembro("9876543-3", "Felipe Sinpoder"))),
                 new DetalleGrupo("Zeta", TipoGrupo.INDIVIDUAL, 5_000_000, false,
                         List.of(new DetalleGrupo.Miembro("13579246-2", "Bruno Apoderado"))),
                 new DetalleGrupo("Jefatura", TipoGrupo.INDIVIDUAL, 5_000_000, true,
@@ -88,6 +89,6 @@ class EvaluarYListarUseCaseTest {
 
         assertThat(r).extracting(DetalleGrupo::nombre).containsExactly("Jefatura", "Zeta", "Directorio");
         assertThat(r.get(2).miembros()).extracting(DetalleGrupo.Miembro::rut)
-                .containsExactly("15975346-8", "16482937-5");
+                .containsExactly("9876543-3", "15975346-8", "16482937-5");
     }
 }
