@@ -1,5 +1,9 @@
 package cl.bancoaustral.tav.msoperaciones.infrastructure.config;
 
+import cl.bancoaustral.tav.msoperaciones.application.BandejaFirmaUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.FirmarLoteUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.port.out.FirmaRepositoryPort;
+import cl.bancoaustral.tav.msoperaciones.application.port.out.PoderesPort;
 import cl.bancoaustral.tav.msoperaciones.application.RegistrarOperacionUseCase;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.BancosPort;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.CalendarioPort;
@@ -20,5 +24,15 @@ public class CasosDeUsoConfig {
             CuentasPort cuentas, OperacionRepositoryPort operaciones, Clock reloj,
             @Value("${tav.registro.presupuesto:3s}") Duration presupuesto) {
         return new RegistrarOperacionUseCase(calendario, bancos, cuentas, operaciones, reloj, presupuesto);
+    }
+
+    @Bean
+    FirmarLoteUseCase firmarLoteUseCase(FirmaRepositoryPort firmas, PoderesPort poderes, Clock reloj) {
+        return new FirmarLoteUseCase(firmas, poderes, reloj);
+    }
+
+    @Bean
+    BandejaFirmaUseCase bandejaFirmaUseCase(FirmaRepositoryPort firmas, Clock reloj) {
+        return new BandejaFirmaUseCase(firmas, reloj);
     }
 }

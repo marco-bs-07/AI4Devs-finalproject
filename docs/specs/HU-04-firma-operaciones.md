@@ -206,3 +206,10 @@ Los bordes del algoritmo de poderes (límites exactos, desempate, grupos no vige
 - La bandeja no pagina: una empresa demo tiene pocas operaciones.
 - La nota de HU-04 del readme ("indica si el usuario ya las firmó") se cambia por la decisión 2 en este PR.
 - "Ya utilizado" en E8: el BFF recibe el mismo `valido: false` que con un código erróneo; el antirreplay se probó en HU-10.
+
+**Decisiones técnicas de la implementación (TAV-BE-04b):**
+7. **Transacciones.** En vez de `TransactionTemplate` con `REQUIRES_NEW`, cada método del puerto de persistencia es su propia transacción corta y el control de versión va en el `UPDATE ... WHERE version = ?`. La semántica es la misma: un conflicto o un fallo no arrastra al resto del lote, y un rechazo se registra en una transacción aparte.
+8. **JDBC en el adaptador de la firma.** `FirmaRepositoryAdapter` usa `JdbcTemplate` (como `SemillaTotpRepositoryAdapter` de ms-usuarios) en lugar de una `FirmaJpaEntity`: el UPDATE condicional y la consulta de la bandeja (`NOT EXISTS` sobre `firma`) se expresan directamente. Los errores se registran solo con el SQLState, como en HU-03.
+9. **Compose.** No se agrega `SIM_FIRMAS_PODERES_URL` al compose: el valor por defecto (`http://sim-firmas-poderes:8085`) ya es el del servicio, igual que con ms-feriados, ms-bancos y sim-core-cuentas.
+10. **Semilla sin tabla temporal.** El usuario `operaciones` no puede crear tablas temporales (mínimo privilegio, db/init), así que la fecha de curse se calcula en un CTE del propio INSERT.
+11. **`firma_grupo_ck`.** V4 agrega un CHECK que el readme §3.2 no nombra: `grupo_completado` solo en las firmas `COMPLETA` (el mismo invariante que el record `Firma`).

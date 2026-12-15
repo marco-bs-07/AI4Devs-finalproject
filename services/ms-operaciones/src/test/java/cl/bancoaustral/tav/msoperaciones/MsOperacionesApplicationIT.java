@@ -68,6 +68,14 @@ class MsOperacionesApplicationIT {
     }
 
     @Test
+    void sinPerfilLocalNiDemoNoSeCarganLasSemillas() {
+        // HU-04: la semilla de operaciones (V1000) solo va con local/demo
+        assertThat(flyway.info().applied()).extracting(m -> m.getVersion().getVersion()).doesNotContain("1000");
+        assertThat(jdbc.queryForObject("select count(*) from operacion", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from firma", Integer.class)).isZero();
+    }
+
+    @Test
     void noPuedeLeerOtroSchemaNiCrearEnPublic() {
         assertThatThrownBy(() -> jdbc.queryForObject("select count(*) from usuarios.flyway_schema_history", Long.class))
                 .rootCause().hasMessageContaining("permission denied for schema usuarios");

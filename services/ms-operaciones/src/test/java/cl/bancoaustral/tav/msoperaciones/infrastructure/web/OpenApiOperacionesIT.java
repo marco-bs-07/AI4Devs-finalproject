@@ -29,4 +29,21 @@ class OpenApiOperacionesIT extends BaseOperacionesIT {
                 .contains("cuentaCargo", "monto", "fechaCurse");
         assertThat(post.path("parameters").toString()).doesNotContain("ContextoUsuario", "usuarioId");
     }
+
+    @Test
+    void documentaLaFirmaYLaBandejaDeHu04() throws Exception {
+        var cabeceras = new HttpHeaders();
+        cabeceras.setBearerAuth(token(bruno()));
+        var r = http.exchange("/v3/api-docs", HttpMethod.GET, new HttpEntity<>(cabeceras), String.class);
+
+        var doc = new ObjectMapper().readTree(r.getBody());
+        var firma = doc.at("/paths/~1operaciones~1firmas/post");
+        assertThat(firma.at("/requestBody/content/application~1json/schema/$ref").asText())
+                .endsWith("LoteFirmaInternoRequest");
+        assertThat(firma.path("responses").fieldNames()).toIterable().contains("200", "400", "401", "403");
+        assertThat(firma.at("/responses/200/content/*~1*/schema/$ref").asText()).endsWith("LoteFirmaResponse");
+        assertThat(doc.at("/paths/~1operaciones~1bandeja-firma/get/responses").fieldNames()).toIterable()
+                .contains("200", "401", "403");
+        assertThat(firma.path("parameters").toString()).doesNotContain("ContextoUsuario");
+    }
 }
