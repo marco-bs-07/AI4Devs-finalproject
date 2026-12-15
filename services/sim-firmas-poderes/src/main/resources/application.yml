@@ -23,6 +23,11 @@ spring:
     locations: classpath:db/migration
   jackson:
     time-zone: America/Santiago
+    # JSON estricto en los montos, igual que sim-core-cuentas (spec HU-12b): "100" o 1.5 → 400
+    mapper:
+      allow-coercion-of-scalars: false
+    deserialization:
+      accept-float-as-int: false
 
 management:
   endpoints:
