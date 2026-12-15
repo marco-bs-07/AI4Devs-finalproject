@@ -273,7 +273,15 @@ class FirmaIT extends BaseOperacionesIT {
             assertThat(cuerpo(bandeja).get("codigo").asText()).isEqualTo("SIN_FUNCIONALIDAD");
         }
         var sinEmpresa = new ContextoUsuario(BRUNO, BRUNO_RUT, null, null, "APODERADO", Set.of("FIRMAR"));
-        assertThat(firmarLote(token(sinEmpresa), op).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var respuestaSinEmpresa = firmarLote(token(sinEmpresa), op);
+        assertThat(respuestaSinEmpresa.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(cuerpo(respuestaSinEmpresa).get("detail").asText()).contains("empresa activa");
+        var rutInvalido = new ContextoUsuario(BRUNO, "13579246-0", LOS_ROBLES, "76123456-0", "APODERADO",
+                Set.of("FIRMAR"));
+        var respuestaRutInvalido = firmarLote(token(rutInvalido), op);
+        assertThat(respuestaRutInvalido.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(cuerpo(respuestaRutInvalido).get("codigo").asText()).isEqualTo("ACCESO_DENEGADO");
+        assertThat(cuerpo(respuestaRutInvalido).get("detail").asText()).contains("RUT");
         assertThat(firmarLote(null, op).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(llamadasAPoderes()).isZero();
         assertThat(filaOperacion(op)).containsEntry("estado", "REGISTRADA");

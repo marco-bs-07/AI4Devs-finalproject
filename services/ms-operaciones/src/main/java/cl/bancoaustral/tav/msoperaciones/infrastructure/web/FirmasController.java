@@ -62,7 +62,7 @@ public class FirmasController {
         @ApiResponse(responseCode = "401", description = "TOKEN_INTERNO_INVALIDO",
                 content = @Content(mediaType = "application/problem+json")),
         @ApiResponse(responseCode = "403", description = "SIN_FUNCIONALIDAD (sin FIRMAR o no APODERADO) o "
-                + "ACCESO_DENEGADO (sin empresa activa)", content = @Content(mediaType = "application/problem+json"))})
+                + "ACCESO_DENEGADO (sin empresa activa o RUT de usuario inválido)", content = @Content(mediaType = "application/problem+json"))})
     @PostMapping(path = "/operaciones/firmas", consumes = MediaType.APPLICATION_JSON_VALUE)
     public LoteFirmaResponse firmar(@Parameter(hidden = true) ContextoUsuario contexto,
             @RequestBody(required = false) String cuerpo) {
@@ -86,8 +86,11 @@ public class FirmasController {
 
     /** Empresa activa obligatoria (sin ella no hay a qué empresa acotar la firma) y RUT del firmante válido. */
     private static SolicitanteFirma solicitante(ContextoUsuario contexto) {
-        if (!contexto.tieneEmpresaActiva() || !Rut.esValido(contexto.rut())) {
+        if (!contexto.tieneEmpresaActiva()) {
             throw ErrorApi.accesoDenegado("Se requiere una empresa activa");
+        }
+        if (!Rut.esValido(contexto.rut())) {
+            throw ErrorApi.accesoDenegado("El RUT del usuario no es válido");
         }
         return new SolicitanteFirma(contexto.usuarioId(), new Rut(contexto.rut()), contexto.empresaId(),
                 contexto.tipo(), contexto.funcionalidades());

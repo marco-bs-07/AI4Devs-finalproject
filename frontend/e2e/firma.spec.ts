@@ -45,20 +45,24 @@ async function firmar(page: Page, numero: number) {
     expect(token.ok()).toBe(true);
     const clave = (await token.json()) as { codigo: string; segundosRestantes: number };
     await dialogo.getByLabel('Clave dinámica').fill(clave.codigo);
-    await dialogo.getByRole('button', { name: 'Confirmar' }).click();
-    return clave.segundosRestantes;
+    // Se espera la respuesta de la firma en vez de un tiempo fijo: el resultado no depende de la latencia del BFF
+    const [respuesta] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith('/api/v1/operaciones/firmas') && r.request().method() === 'POST',
+      ),
+      dialogo.getByRole('button', { name: 'Confirmar' }).click(),
+    ]);
+    return { status: respuesta.status(), restantes: clave.segundosRestantes };
   };
-  const restantes = await ingresarClave();
-  // Antirreplay (RN-15): si la clave de este paso ya se usó (otra corrida del E2E en los mismos 30 s), el
-  // diálogo sigue abierto con "Clave dinámica inválida": se espera a la clave siguiente y se reintenta una vez.
-  const invalida = dialogo.getByRole('alert').filter({ hasText: 'Clave dinámica inválida' });
-  const rechazada = await invalida
-    .waitFor({ timeout: 2_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (rechazada) {
-    await page.waitForTimeout((restantes + 1) * 1_000);
-    await ingresarClave();
+  const primera = await ingresarClave();
+  // Antirreplay (RN-15): si la clave de este paso ya se usó (otra corrida del E2E en los mismos 30 s), el BFF
+  // responde 401 TOTP_INVALIDO y el diálogo sigue abierto: se espera a la clave siguiente y se reintenta una vez.
+  if (primera.status === 401) {
+    await expect(dialogo.getByRole('alert').filter({ hasText: 'Clave dinámica inválida' })).toBeVisible();
+    await page.waitForTimeout((primera.restantes + 1) * 1_000);
+    expect((await ingresarClave()).status).toBe(200);
+  } else {
+    expect(primera.status).toBe(200);
   }
 
   const resultado = page.getByRole('dialog', { name: 'Resultado de la firma' });
