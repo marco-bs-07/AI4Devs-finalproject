@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cl.bancoaustral.tav.msusuarios.application.AprovisionarSemillasUseCase;
 import cl.bancoaustral.tav.msusuarios.application.port.out.CifradoPort;
 import cl.bancoaustral.tav.msusuarios.domain.Totp;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -64,7 +65,8 @@ class TotpControllerIT extends BaseTotpIT {
                 assertThat(cifrada).as("Ana es solo delegada").isNull();
             } else {
                 assertThat(cifrada).hasSize(12 + 20 + 16);
-                assertThat(cifrada).isNotEqualTo(semillaDe((UUID) fila.get("id")));
+                String claro = new String(semillaDe((UUID) fila.get("id")), StandardCharsets.ISO_8859_1);
+                assertThat(new String(cifrada, StandardCharsets.ISO_8859_1)).doesNotContain(claro);
             }
         }
     }
@@ -157,6 +159,64 @@ class TotpControllerIT extends BaseTotpIT {
     }
 
     @Test
+    void losInactivosNoRecibenSemillaNiToken() {
+        try {
+            jdbc.update("update usuario set activo = false, totp_secreto_cifrado = null where id = ?", BRUNO);
+
+            assertThat(aprovisionar.ejecutar()).isZero();
+            assertThat(jdbc.queryForObject("select totp_secreto_cifrado from usuario where id = ?", byte[].class,
+                    BRUNO)).isNull();
+            assertError(actual(BRUNO, tokenApoderado(BRUNO)), 409, "TOTP_NO_CONFIGURADO");
+
+            // Con semilla pero inactivo: validar es falso y actual no da el código
+            jdbc.update("update usuario set activo = true where id = ?", BRUNO);
+            aprovisionar.ejecutar();
+            String codigo = codigoDe(BRUNO, 0);
+            jdbc.update("update usuario set activo = false where id = ?", BRUNO);
+            assertThat(validar(BRUNO, codigo, tokenApoderado(BRUNO)).getBody()).containsEntry("valido", false);
+            assertError(actual(BRUNO, tokenApoderado(BRUNO)), 409, "TOTP_NO_CONFIGURADO");
+        } finally {
+            jdbc.update("update usuario set activo = true where id = ?", BRUNO);
+        }
+    }
+
+    @Test
+    void relacionOEmpresaInactivaNoCuentaComoApoderado() {
+        UUID relacionBruno = UUID.fromString("b0000000-0000-4000-8000-000000000002");
+        try {
+            jdbc.update("update usuario_empresa set activo = false where id = ?", relacionBruno);
+            jdbc.update("update usuario set totp_secreto_cifrado = null where id = ?", BRUNO);
+            assertThat(aprovisionar.ejecutar()).as("relación inactiva").isZero();
+
+            jdbc.update("update usuario_empresa set activo = true where id = ?", relacionBruno);
+            jdbc.update("update empresa set activa = false where id = ?", LOS_ROBLES);
+            assertThat(aprovisionar.ejecutar()).as("empresa inactiva").isZero();
+            assertThat(jdbc.queryForObject("select totp_secreto_cifrado from usuario where id = ?", byte[].class,
+                    BRUNO)).isNull();
+        } finally {
+            jdbc.update("update usuario_empresa set activo = true where id = ?", relacionBruno);
+            jdbc.update("update empresa set activa = true where id = ?", LOS_ROBLES);
+            aprovisionar.ejecutar();
+        }
+    }
+
+    @Test
+    void dosAprovisionamientosDanSemillasDistintas() {
+        jdbc.update("update usuario set totp_secreto_cifrado = null where id = ?", CARLA);
+        aprovisionar.ejecutar();
+        byte[] primera = semillaDe(CARLA);
+        byte[] cifradaPrimera = jdbc.queryForObject("select totp_secreto_cifrado from usuario where id = ?",
+                byte[].class, CARLA);
+
+        jdbc.update("update usuario set totp_secreto_cifrado = null where id = ?", CARLA);
+        aprovisionar.ejecutar();
+
+        assertThat(semillaDe(CARLA)).hasSize(20).isNotEqualTo(primera);
+        assertThat(jdbc.queryForObject("select totp_secreto_cifrado from usuario where id = ?", byte[].class, CARLA))
+                .isNotEqualTo(cifradaPrimera);
+    }
+
+    @Test
     void otroIdEs403() {
         assertError(actual(BRUNO, tokenApoderado(CARLA)), 403, "ACCESO_DENEGADO");
         assertError(validar(BRUNO, "123456", tokenApoderado(CARLA)), 403, "ACCESO_DENEGADO");
@@ -227,9 +287,9 @@ class TotpControllerIT extends BaseTotpIT {
         validar(CARLA, codigo, tokenApoderado(CARLA));
 
         assertThat(salida.getAll()).contains("Validación TOTP usuarioId=" + CARLA + " valido=true");
-        assertThat(salida.getAll().lines().filter(l -> l.contains("TOTP") || l.contains("totp")))
-                .isNotEmpty()
-                .noneMatch(l -> l.contains(codigo));
+        // Toda la salida: el código no aparece como token aislado (sin dígitos ni hex alrededor, para no confundirlo
+        // con timestamps, puertos o UUID)
+        assertThat(salida.getAll()).doesNotContainPattern("(?<![0-9A-Fa-f])" + codigo + "(?![0-9A-Fa-f])");
     }
 
     private static void assertError(org.springframework.http.ResponseEntity<Map> r, int status, String codigo) {

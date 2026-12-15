@@ -49,7 +49,6 @@ export function crearApp(deps: Dependencias): Express {
         'req.headers.authorization',
         'res.headers["set-cookie"]',
         'req.body.password',
-        'res.body.codigo', // token virtual (HU-10): defensa si algún día se registra el cuerpo
       ],
     }),
   );

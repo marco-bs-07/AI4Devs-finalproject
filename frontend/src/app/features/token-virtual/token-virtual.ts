@@ -54,7 +54,12 @@ export class TokenVirtual {
   constructor() {
     const intervalo = setInterval(() => this.tic(), 1000);
     const alVolver = () => {
-      if (this.documento.visibilityState === 'visible' && this.estado() === 'vigente') {
+      // 'no-disponible' y 'detenido' son definitivos; tras un error transitorio sí se reintenta
+      const estado = this.estado();
+      if (
+        this.documento.visibilityState === 'visible' &&
+        (estado === 'vigente' || estado === 'error')
+      ) {
         this.pedir();
       }
     };

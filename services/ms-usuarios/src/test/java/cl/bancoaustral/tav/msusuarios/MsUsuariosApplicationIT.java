@@ -61,6 +61,9 @@ class MsUsuariosApplicationIT {
     @Autowired
     cl.bancoaustral.tav.comun.seguridad.JwtInterno jwt;
 
+    @Autowired
+    org.springframework.context.ApplicationContext contexto;
+
     @Test
     void flywayMigraConElUsuarioDelServicioEnSuSchema() {
         assertThat(flyway.info().applied()).isNotEmpty();
@@ -89,7 +92,10 @@ class MsUsuariosApplicationIT {
     /** HU-10: sin perfiles no hay semilla ni aprovisionamiento; validar responde false, nunca 500. */
     @Test
     void sinPerfilesNoHaySemillasYValidarEsFalso() {
-        assertThat(jdbc.queryForObject("select count(*) from usuario", Integer.class)).isZero();
+        assertThat(contexto.getBeanNamesForType(
+                cl.bancoaustral.tav.msusuarios.infrastructure.totp.AprovisionadorSemillas.class)).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from usuario where totp_secreto_cifrado is not null",
+                Integer.class)).isZero();
         java.util.UUID id = java.util.UUID.randomUUID();
         var cabeceras = new org.springframework.http.HttpHeaders();
         cabeceras.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);

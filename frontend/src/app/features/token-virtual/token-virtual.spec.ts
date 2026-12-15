@@ -147,6 +147,17 @@ describe('TokenVirtual', () => {
     expect(screen.getByTestId('codigo')).toHaveTextContent('081 804');
   });
 
+  it('tras un 503, al volver a la pestaña lo intenta de nuevo', async () => {
+    const { vista, http } = await renderizar();
+    fallar(http, 503);
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    responder(http, '081804', 12);
+    vista.fixture.detectChanges();
+
+    expect(screen.getByTestId('codigo')).toHaveTextContent('081 804');
+  });
+
   it('401 → deja de pedir (el interceptor lleva al login)', async () => {
     const { vista, http } = await renderizar();
     fallar(http, 401);
