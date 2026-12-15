@@ -31,10 +31,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
-      # setup-java solo cachea ~/.m2/repository. La distribución de Maven que baja el wrapper va aparte,
-      # y su descarga desde Maven Central falló de forma intermitente (runs 49197244615 y 49207666840; 429 en el 49433400455).
-      # Se restaura y se guarda por separado para que la distribución quede en caché aunque después fallen los tests.
+      # Caché de dependencias POR SERVICIO. La de setup-java (cache: maven) usa una sola clave para toda la matriz:
+      # el primer job guarda solo sus dependencias y el resto las baja de Maven Central, que responde 429 (run 49433865285).
+      - id: cache-m2
+        if: steps.existe.outputs.ok == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: m2-${{ matrix.servicio }}-${{ hashFiles('services/**/pom.xml') }}
+          restore-keys: |
+            m2-${{ matrix.servicio }}-
+            m2-
+      # La distribución de Maven que baja el wrapper (~/.m2/wrapper) va en su propia caché: su descarga desde
+      # Maven Central falló de forma intermitente (runs 49197244615 y 49207666840). Se guarda apenas se obtiene,
+      # para que quede en caché aunque después fallen los tests.
       - id: cache-wrapper
         if: steps.existe.outputs.ok == 'true'
         uses: actions/cache/restore@v6
@@ -60,7 +70,8 @@ jobs:
         with:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ hashFiles('services/.mvn/wrapper/maven-wrapper.properties') }}
-      - name: Build + tests unitarios e integración (Testcontainers)
+      - id: verify
+        name: Build + tests unitarios e integración (Testcontainers)
         if: steps.existe.outputs.ok == 'true'
         working-directory: services
         # Reintentos del resolver ante 429/503 de Maven Central (por defecto son 3 cada 5 s).
@@ -68,6 +79,12 @@ jobs:
           ./mvnw -B -ntp -pl ${{ matrix.servicio }} -am verify
           -Daether.connector.http.retryHandler.count=6
           -Daether.connector.http.retryHandler.interval=10000
+      # Solo con build verde: así la caché guardada tiene todas las dependencias del servicio.
+      - if: steps.verify.outcome == 'success' && steps.cache-m2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: m2-${{ matrix.servicio }}-${{ hashFiles('services/**/pom.xml') }}
 
   node:
     name: ${{ matrix.modulo }}
