@@ -32,6 +32,11 @@ export interface UsuariosClient {
    * 404 TOKEN_VIRTUAL_NO_DISPONIBLE; cualquier otra falla → 503.
    */
   totpActual(contexto: ContextoInterno): Promise<CodigoTotp>;
+  /**
+   * Valida y consume un código TOTP del propio usuario (HU-04, RN-15): true o false según ms-usuarios.
+   * Cualquier otra respuesta → 503 (nunca se da por bueno un código dudoso).
+   */
+  validarTotp(contexto: ContextoInterno, codigo: string): Promise<boolean>;
 }
 
 const esCodigoTotp = (c: unknown): c is CodigoTotp => {
@@ -136,6 +141,25 @@ export function crearUsuariosClient(
       // Nunca se registra el cuerpo: si fuera un 200 malformado podría llevar el código
       throw noDisponible(
         `totp/actual HTTP ${r.status} ${r.ok ? 'cuerpo inválido' : (codigo ?? '')}`.trim(),
+      );
+    },
+
+    async validarTotp(contexto, codigo) {
+      const r = await llamar(
+        `/usuarios/${encodeURIComponent(contexto.usuarioId)}/totp/validar`,
+        firmador.deUsuario(contexto),
+        { method: 'POST', body: JSON.stringify({ codigo }) },
+      );
+      const cuerpo = (await r.json().catch(() => null)) as {
+        valido?: unknown;
+        codigo?: unknown;
+      } | null;
+      if (r.status === 200 && typeof cuerpo?.valido === 'boolean') {
+        return cuerpo.valido;
+      }
+      // El código del usuario nunca va a la causa (que sí se registra)
+      throw noDisponible(
+        `totp/validar HTTP ${r.status} ${typeof cuerpo?.codigo === 'string' ? cuerpo.codigo : ''}`.trim(),
       );
     },
   };
