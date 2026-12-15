@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # Maven Central responde 429 (Too Many Requests) si los 6 jobs bajan dependencias a la vez sin caché.
+      max-parallel: 3
       matrix:
         servicio: [ms-usuarios, ms-operaciones, ms-feriados, ms-bancos, sim-firmas-poderes, sim-core-cuentas]
     steps:
@@ -31,7 +33,7 @@ jobs:
           java-version: '25'
           cache: maven
       # setup-java solo cachea ~/.m2/repository. La distribución de Maven que baja el wrapper va aparte,
-      # y su descarga desde Maven Central falló de forma intermitente (runs 49197244615 y 49207666840).
+      # y su descarga desde Maven Central falló de forma intermitente (runs 49197244615 y 49207666840; 429 en el 49433400455).
       # Se restaura y se guarda por separado para que la distribución quede en caché aunque después fallen los tests.
       - id: cache-wrapper
         if: steps.existe.outputs.ok == 'true'
@@ -61,7 +63,11 @@ jobs:
       - name: Build + tests unitarios e integración (Testcontainers)
         if: steps.existe.outputs.ok == 'true'
         working-directory: services
-        run: ./mvnw -B -ntp -pl ${{ matrix.servicio }} -am verify
+        # Reintentos del resolver ante 429/503 de Maven Central (por defecto son 3 cada 5 s).
+        run: >-
+          ./mvnw -B -ntp -pl ${{ matrix.servicio }} -am verify
+          -Daether.connector.http.retryHandler.count=6
+          -Daether.connector.http.retryHandler.interval=10000
 
   node:
     name: ${{ matrix.modulo }}
