@@ -389,6 +389,134 @@ class FirmarLoteUseCaseTest {
     }
 
     @Test
+    void unaFirmaDuplicadaPorCarreraInformaElEstadoActual() {
+        var op = repo.agregar(120_000_000);
+        repo.antesDeGuardar = () -> {
+            repo.antesDeGuardar = () -> {};
+            // Otra petición de Carla firmó primero: la operación ya está en FIRMA_PARCIAL (misma versión en el fake)
+            repo.firmas.get(op.id()).add(new Firma(UUID.randomUUID(), op.id(), CARLA.usuarioId(), RUT_CARLA,
+                    TipoFirma.PARCIAL, null, RELOJ.instant()));
+            var o = repo.operaciones.get(op.id());
+            repo.operaciones.put(op.id(), new Operacion(o.id(), o.numero(), o.datos(), EstadoOperacion.FIRMA_PARCIAL,
+                    o.estadoCargo(), o.creadoEn(), o.actualizadoEn(), null, o.version()));
+        };
+
+        var r = firmarUna(CARLA, op);
+
+        assertThat(r.codigoError()).isEqualTo(CodigoRechazoFirma.FIRMA_DUPLICADA);
+        assertThat(r.estado()).isEqualTo(EstadoOperacion.FIRMA_PARCIAL);
+    }
+
+    @Test
+    void unaFallaDeLaBaseEnUnaOperacionNoAfectaALasDemas() {
+        var falla = new RepositorioEnMemoria() {
+            UUID rota;
+
+            @Override
+            public void guardarFirma(FirmaAceptada firma, int versionLeida) {
+                if (firma.operacion().id().equals(rota)) {
+                    throw new IllegalStateException("statement_timeout");
+                }
+                super.guardarFirma(firma, versionLeida);
+            }
+
+            @Override
+            public void registrarEvento(EventoHistorial evento) {
+                if (evento.operacionId().equals(rota)) {
+                    throw new IllegalStateException("la base sigue caída");
+                }
+                super.registrarEvento(evento);
+            }
+        };
+        var primera = falla.agregar(10_000_000);
+        var rota = falla.agregar(10_000_000);
+        var tercera = falla.agregar(10_000_000);
+        falla.rota = rota.id();
+
+        var lote = new FirmarLoteUseCase(falla, poderes, RELOJ)
+                .ejecutar(BRUNO, List.of(primera.id(), rota.id(), tercera.id()));
+
+        assertThat(lote.resultados()).extracting(ResultadoFirmaOperacion::resultado).containsExactly(
+                Resultado.FIRMA_COMPLETA, Resultado.RECHAZADA, Resultado.FIRMA_COMPLETA);
+        var r = lote.resultados().get(1);
+        assertThat(r.codigoError()).isEqualTo(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
+        assertThat(r.numero()).isEqualTo(rota.numero());
+        assertThat(r.estado()).isEqualTo(EstadoOperacion.REGISTRADA);
+        assertThat(falla.operaciones.get(rota.id()).estado()).isEqualTo(EstadoOperacion.REGISTRADA);
+    }
+
+    @Test
+    void unaFallaAlLeerSeInformaSinNumeroYElLoteSigue() {
+        var falla = new RepositorioEnMemoria() {
+            UUID rota;
+
+            @Override
+            public Optional<OperacionConFirmas> buscar(UUID id, UUID empresaId) {
+                if (id.equals(rota)) {
+                    throw new IllegalStateException("pool agotado");
+                }
+                return super.buscar(id, empresaId);
+            }
+        };
+        var rota = falla.agregar(10_000_000);
+        var otra = falla.agregar(10_000_000);
+        falla.rota = rota.id();
+
+        var lote = new FirmarLoteUseCase(falla, poderes, RELOJ).ejecutar(BRUNO, List.of(rota.id(), otra.id()));
+
+        assertThat(lote.resultados().getFirst().codigoError()).isEqualTo(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
+        assertThat(lote.resultados().getFirst().numero()).isNull();
+        assertThat(lote.resultados().get(1).resultado()).isEqualTo(Resultado.FIRMA_COMPLETA);
+    }
+
+    /** Reloj que avanza un paso cada vez que se consulta. */
+    static final class RelojQueAvanza extends Clock {
+        java.time.Instant ahora = RELOJ.instant();
+        final java.time.Duration paso;
+
+        RelojQueAvanza(java.time.Duration paso) {
+            this.paso = paso;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return CHILE;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public java.time.Instant instant() {
+            var actual = ahora;
+            ahora = ahora.plus(paso);
+            return actual;
+        }
+    }
+
+    @Test
+    void agotadoElPresupuestoDelLoteYaNoSeLlamaAlSimulador() {
+        var ops = IntStream.range(0, 10).mapToObj(i -> repo.agregar(10_000_000)).toList();
+        // Cada consulta del reloj avanza 1 s: un simulador lento que sí responde
+        var lento = new FirmarLoteUseCase(repo, poderes, new RelojQueAvanza(java.time.Duration.ofSeconds(1)),
+                java.time.Duration.ofSeconds(5));
+
+        var lote = lento.ejecutar(BRUNO, ops.stream().map(Operacion::id).toList());
+
+        assertThat(lote.resultados().getFirst().resultado()).isEqualTo(Resultado.FIRMA_COMPLETA);
+        assertThat(lote.resultados().getLast().codigoError()).isEqualTo(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
+        assertThat(poderes.llamadas).isLessThan(10).isPositive();
+        var rechazadas = lote.resultados().stream().filter(r -> r.resultado() == Resultado.RECHAZADA).toList();
+        assertThat(rechazadas).allSatisfy(r -> {
+            assertThat(r.codigoError()).isEqualTo(CodigoRechazoFirma.SERVICIO_NO_DISPONIBLE);
+            assertThat(r.estado()).isEqualTo(EstadoOperacion.REGISTRADA);
+        });
+        assertThat(lote.exitosas() + lote.rechazadas()).isEqualTo(10);
+    }
+
+    @Test
     void loteDe1YDe10SonValidos() {
         var diez = IntStream.range(0, 10).mapToObj(i -> repo.agregar(1_000).id()).toList();
 
