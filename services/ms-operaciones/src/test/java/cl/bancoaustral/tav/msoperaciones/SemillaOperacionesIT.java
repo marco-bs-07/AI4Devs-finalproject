@@ -14,8 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * Semilla de demo (spec HU-04, decisión 3; T12 y T25): solo con el perfil local o demo. No borra los datos antes de
- * cada test (redefine {@link #reiniciar()}), porque lo que se prueba es lo que dejó Flyway al arrancar.
+ * Semilla de demo (spec HU-04, decisión 3; T12 y T25): solo con el perfil local o demo. Antes de cada test recarga
+ * los scripts reales de db/seed ({@link #recargarSemillas()}); que Flyway los aplique lo prueba el último test.
  */
 @ActiveProfiles("local")
 class SemillaOperacionesIT extends BaseOperacionesIT {
@@ -36,6 +36,7 @@ class SemillaOperacionesIT extends BaseOperacionesIT {
     @Override
     protected void reiniciar() {
         reloj.fijar(AHORA);
+        recargarSemillas();
     }
 
     private static boolean habil(LocalDate d) {

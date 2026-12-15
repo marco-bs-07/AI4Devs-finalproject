@@ -330,4 +330,23 @@ public abstract class BaseOperacionesIT {
         return SERVICIOS.findAll(com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(
                 urlPathMatching("/cargos/.+/reversa"))).size();
     }
+
+    /**
+     * Para los IT de las semillas (perfil local): borra los datos y vuelve a ejecutar los scripts reales de
+     * {@code db/seed}. El contexto con el perfil local queda en la caché de Spring y otros IT borran las tablas entre
+     * medio, así que no se puede depender de lo que dejó Flyway al arrancar ni del orden de las clases.
+     */
+    protected void recargarSemillas() {
+        jdbc.update("delete from firma");
+        jdbc.update("delete from historial_estado");
+        jdbc.update("delete from operacion");
+        jdbc.execute((java.sql.Connection conexion) -> {
+            for (String script : java.util.List.of("db/seed/V1000__semilla_operaciones.sql",
+                    "db/seed/V1001__semilla_liberacion.sql")) {
+                org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conexion,
+                        new org.springframework.core.io.ClassPathResource(script));
+            }
+            return null;
+        });
+    }
 }

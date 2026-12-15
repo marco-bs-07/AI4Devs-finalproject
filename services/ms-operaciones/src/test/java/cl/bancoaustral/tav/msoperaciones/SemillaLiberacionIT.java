@@ -15,8 +15,8 @@ import org.springframework.test.context.ActiveProfiles;
 
 /**
  * Semilla de demo de la liberación V1001 (spec HU-05, decisión 4; T13): solo con el perfil local o demo, con su propio
- * prefijo de IDs ({@code 0e000000-}) para convivir con V1000. Como {@link SemillaOperacionesIT}, no borra los datos
- * antes de cada test: lo que se prueba es lo que dejó Flyway al arrancar.
+ * prefijo de IDs ({@code 0e000000-}) para convivir con V1000. Como {@link SemillaOperacionesIT}, recarga los scripts
+ * reales antes de cada test ({@link #recargarSemillas()}).
  */
 @ActiveProfiles("local")
 class SemillaLiberacionIT extends BaseOperacionesIT {
@@ -35,6 +35,7 @@ class SemillaLiberacionIT extends BaseOperacionesIT {
     @Override
     protected void reiniciar() {
         reloj.fijar(AHORA);
+        recargarSemillas();
     }
 
     private static boolean habil(LocalDate d) {
