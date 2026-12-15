@@ -72,7 +72,9 @@ Característica: Simulador de firmas y poderes
   Escenario: Validación de la solicitud (propuesto)
     Cuando falta la cuenta, el monto o el RUT, el monto no es un entero 1..999.999.999.999.999,
       un RUT no tiene el formato NNNNNNNN-D o falla el módulo 11, o firmantesPrevios trae más de 20
-    Entonces 400 con {campo, codigo: OBLIGATORIO | VALOR_INVALIDO}
+    Entonces 400 SOLICITUD_INVALIDA con {campo, codigo: OBLIGATORIO | VALOR_INVALIDO | LONGITUD_INVALIDA}
+      (los elementos de la lista se informan como "firmantesPrevios[i]"; un JSON mal formado o un monto no entero
+       da 400 SOLICITUD_INVALIDA sin errores[], como en el resto de los servicios)
 
   Escenario: Grupos de una cuenta (propuesto)
     Cuando se consulta GET /poderes/cuentas/0011223344
@@ -128,7 +130,7 @@ Característica: Simulador de firmas y poderes
 
 | Método y ruta | Request | Respuesta OK | Errores |
 |---|---|---|---|
-| `POST /poderes/evaluar-firma` | `{cuenta: string (1..20 dígitos), monto: entero 1..999.999.999.999.999, rutFirmante: "NNNNNNNN-D", firmantesPrevios: ["NNNNNNNN-D"] (0..20; opcional = [])}` | `200 {resultado: SIN_PODERES\|MONTO_EXCEDIDO\|FIRMA_PARCIAL\|FIRMA_COMPLETA, grupo: string\|null}`. `grupo` es un **nombre** de grupo: con FIRMA_COMPLETA, el que completó la firma (se guarda en `operaciones.firma.grupo_completado`); con FIRMA_PARCIAL, el grupo pendiente del firmante (decisión 3); null con SIN_PODERES y MONTO_EXCEDIDO | 400 (campos: `OBLIGATORIO`/`VALOR_INVALIDO`) · 401 · 403 |
+| `POST /poderes/evaluar-firma` | `{cuenta: string (1..20 dígitos), monto: entero 1..999.999.999.999.999, rutFirmante: "NNNNNNNN-D", firmantesPrevios: ["NNNNNNNN-D"] (0..20; opcional = [])}` | `200 {resultado: SIN_PODERES\|MONTO_EXCEDIDO\|FIRMA_PARCIAL\|FIRMA_COMPLETA, grupo: string\|null}`. `grupo` es un **nombre** de grupo: con FIRMA_COMPLETA, el que completó la firma (se guarda en `operaciones.firma.grupo_completado`); con FIRMA_PARCIAL, el grupo pendiente del firmante (decisión 3); null con SIN_PODERES y MONTO_EXCEDIDO | 400 `SOLICITUD_INVALIDA` (campos: `OBLIGATORIO`/`VALOR_INVALIDO`; más de 20 previos → `LONGITUD_INVALIDA`) · 401 · 403 |
 | `GET /poderes/cuentas/{cuenta}` | `cuenta`: 1..20 dígitos | `200 [{nombre, tipo, montoLimite, vigente, miembros: [{rut, nombre}]}]`, ordenados por `montoLimite` y `nombre`; sin grupos → `[]` | 400 (cuenta no numérica) · 401 · 403 |
 
 Los resultados de la evaluación van todos en un **200**: son respuestas válidas del sistema de poderes, igual que `SALDO_INSUFICIENTE` en el core. `rutFirmante` repetido dentro de `firmantesPrevios`, o previos duplicados entre sí, no son un error: el algoritmo usa la unión de conjuntos. La cota de 20 se cuenta sobre la lista tal como llega. Un elemento `null` en la lista responde 400; `firmantesPrevios: null` o ausente equivale a `[]`. La duplicidad (RN-11) la detecta ms-operaciones.
@@ -143,7 +145,7 @@ POST /poderes/evaluar-firma
 → 200 {"resultado": "MONTO_EXCEDIDO", "grupo": null}
 
 {"cuenta": "0011223344", "monto": 0, "rutFirmante": "18765432-7"}
-→ 400 application/problem+json {"codigo": "VALIDACION", "errores": [{"campo": "monto", "codigo": "VALOR_INVALIDO"}], ...}
+→ 400 application/problem+json {"codigo": "SOLICITUD_INVALIDA", "errores": [{"campo": "monto", "codigo": "VALOR_INVALIDO"}], ...}
 ```
 
 ## Plan de tests

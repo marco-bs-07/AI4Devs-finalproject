@@ -115,7 +115,7 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
   - Si se acepta, se comprueba si con las firmas acumuladas algún grupo con límite ≥ monto queda **completo** (regla de *mejor combinación*):
     - **Grupo individual:** basta un miembro.
     - **Grupo conjunto:** deben haber firmado todos sus miembros.
-    - Se pueden combinar firmantes de grupos distintos.
+    - Las firmas se acumulan: cuentan las de todos los firmantes previos, aunque hayan firmado por grupos distintos. Pero un grupo solo se completa con sus propios miembros (algoritmo de §2.2).
   - Resultado: **FIRMADA** si algún grupo queda completo, o **FIRMA PARCIAL** si no.
 - Una firma rechazada **no cambia el estado de la operación**: otro apoderado puede firmarla.
 - En un lote, cada operación se evalúa por separado: solo fallan las operaciones con problemas y se informa el resultado de cada una.
@@ -380,7 +380,7 @@ Contraseña de todos los usuarios de demo: `Austral2026!`.
 | 18.765.432-7 | Elena Apoderada | Los Robles / Comercial Pacífico | Apoderado / Delegado | FIRMAR / REGISTRAR, CONSULTAR | Grupo individual "Jefatura", límite $5.000.000 (monto excedido). Usuario multiempresa |
 | 9.876.543-3 | Felipe Sinpoder | Los Robles | Apoderado | FIRMAR, CONSULTAR | Sin grupo en las cuentas (sin poderes) |
 
-> La columna **Escenario** menciona los grupos de poder. Esos grupos se cargan con HU-12b (entrega final); hoy sim-firmas-poderes es solo el scaffold y no tiene tablas ni semillas. En la entrega 2, Elena entra siempre con Comercial Pacífico (como delegada, con REGISTRAR), porque aún no hay cambio de empresa.
+> Los grupos de poder de la columna **Escenario** se cargan en sim-firmas-poderes (HU-12b) **en las 4 cuentas de Los Robles** (`0011223344` a `0011223347`), para poder firmar también las operaciones de los escenarios de saldo insuficiente, bloqueo y timeout de HU-05. Comercial Pacífico no tiene grupos, porque no tiene apoderados: firmar sus operaciones da `SIN_PODERES`. En la entrega 2, Elena entra siempre con Comercial Pacífico (como delegada, con REGISTRAR), porque aún no hay cambio de empresa.
 
 | Empresa | RUT | Cuentas (core) |
 |---|---|---|
@@ -527,7 +527,9 @@ flowchart TB
 > - ms-operaciones: `POST /operaciones`;
 > - ms-feriados, ms-bancos y sim-core-cuentas: completos.
 >
-> El resto es el diseño objetivo de las HU pendientes: la consulta, la firma, la liberación y la anulación en ms-operaciones (HU-04 a HU-07), el TOTP en ms-usuarios (HU-04 y HU-10) y todo sim-firmas-poderes (HU-12b).
+> **Implementado en la entrega final:** sim-firmas-poderes completo (HU-12b).
+>
+> El resto es el diseño objetivo de las HU pendientes: la consulta, la firma, la liberación y la anulación en ms-operaciones (HU-04 a HU-07) y el TOTP en ms-usuarios (HU-04 y HU-10).
 
 **ms-usuarios**
 
@@ -567,8 +569,8 @@ flowchart TB
 
 | Método y ruta | Función |
 |---|---|
-| `POST /poderes/evaluar-firma` | Recibe `{cuenta, monto, rutFirmante, firmantesPrevios[]}` y devuelve `SIN_PODERES \| MONTO_EXCEDIDO \| FIRMA_PARCIAL \| FIRMA_COMPLETA` (+ grupo) |
-| `GET /poderes/cuentas/{cuenta}` | Grupos y miembros de una cuenta |
+| `POST /poderes/evaluar-firma` | Recibe `{cuenta (1 a 20 dígitos), monto (entero de 1 a 999.999.999.999.999), rutFirmante, firmantesPrevios[] (0 a 20; ausente = [])}`, con los RUT sin puntos, con guion y DV `K` en mayúscula. Devuelve siempre `200 {resultado: SIN_PODERES \| MONTO_EXCEDIDO \| FIRMA_PARCIAL \| FIRMA_COMPLETA, grupo}`, donde `grupo` es un nombre: el grupo que completó la firma (COMPLETA), el grupo pendiente del firmante (PARCIAL, para mostrar "faltan firmas del grupo X") o null en los rechazos. Sin estado: no guarda nada, y la firma duplicada (RN-11) la controla ms-operaciones. Una cuenta sin grupos da `SIN_PODERES`. Campos inválidos → 400 |
+| `GET /poderes/cuentas/{cuenta}` | Grupos de la cuenta, vigentes y no vigentes: `[{nombre, tipo, montoLimite, vigente, miembros: [{rut, nombre}]}]`, ordenados por límite y nombre; sin grupos → `[]`. Cuenta no numérica o de más de 20 dígitos → 400 |
 
 **sim-core-cuentas**
 
@@ -596,7 +598,8 @@ completos = { g ∈ G | limite(g) ≥ monto ∧
               ( tipo(g)=INDIVIDUAL ∧ miembros(g) ∩ F ≠ ∅
               ∨ tipo(g)=CONJUNTO   ∧ miembros(g) ⊆ F ) }
 si completos ≠ ∅ → FIRMA_COMPLETA (grupo = el de menor límite que cubra el monto)
-si no            → FIRMA_PARCIAL
+si no            → FIRMA_PARCIAL  (grupo = el de menor límite de { g ∈ Gf | limite(g) ≥ monto }: el pendiente)
+desempate: a igual límite, el primero por nombre
 ```
 
 #### Secuencia de liberación con fecha de curse = hoy
@@ -779,7 +782,7 @@ Estrategia en pirámide, con el foco en las reglas de negocio.
   - Bruno (individual, $50M) firma $10M → `FIRMA_COMPLETA`.
   - Elena (límite $5M) firma $10M → `MONTO_EXCEDIDO`.
   - Felipe → `SIN_PODERES`.
-  - Carla firma $120M → `FIRMA_PARCIAL`; después firma Diego → `FIRMA_COMPLETA` (grupo "Directorio").
+  - Carla firma $120M → `FIRMA_PARCIAL` (grupo pendiente "Directorio"); después firma Diego → `FIRMA_COMPLETA` (grupo "Directorio").
 - **Firma duplicada:** Carla firma dos veces la misma operación → `FIRMA_DUPLICADA` y el estado no cambia.
 - **Lote mixto:** 3 operaciones (una completa, una parcial, una rechazada) → 3 resultados independientes. La rechazada mantiene su estado.
 - **Corte horario:** con `Clock` fijo a las 15:59 se libera; a las 16:00 se rechaza con `CORTE_HORARIO`; una operación futura se libera a las 22:00.
@@ -931,7 +934,7 @@ erDiagram
 
 **Schemas `poderes` (sim-firmas-poderes) y `core` (sim-core-cuentas)**
 
-> `core` está implementado (HU-12a). Las tablas de `poderes` (`grupo_poder`, `grupo_miembro`) llegan con HU-12b: hoy el schema solo tiene la migración base.
+> Los dos schemas están implementados: `core` en HU-12a y `poderes` en HU-12b.
 
 ```mermaid
 erDiagram
@@ -1477,7 +1480,7 @@ components:
               - type: object
                 properties:
                   resultado: { type: string, enum: [FIRMA_COMPLETA, FIRMA_PARCIAL, RECHAZADA] }
-                  grupo: { type: string, nullable: true, description: Grupo de poderes que completó la firma }
+                  grupo: { type: string, nullable: true, description: 'Grupo de poderes que completó la firma (FIRMA_COMPLETA) o grupo pendiente del firmante (FIRMA_PARCIAL); null si se rechazó' }
     LoteLiberacionResponse:
       type: object
       properties:
@@ -1612,7 +1615,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | HU-10 | Token virtual (pantalla web; CLI fuera por ADR-0001) | Media | 3 | Entrega final |
 | HU-11 | Catálogos de feriados y bancos | Alta | 3 | ✅ Entrega 2 (PR #17) |
 | HU-12a | Simulador del core de cuentas (entrega 2: lo necesita HU-03) | Alta | 5 | ✅ Entrega 2 (PR #18) |
-| HU-12b | Simulador de firmas y poderes (entrega final: lo necesita HU-04) | Alta | 3 | Entrega final |
+| HU-12b | Simulador de firmas y poderes (entrega final: lo necesita HU-04) | Alta | 3 | ✅ Entrega final |
 
 A continuación se detallan las tres historias principales.
 
