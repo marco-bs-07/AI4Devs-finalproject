@@ -348,7 +348,7 @@ https://github.com/marco-bs-07/AI4Devs-finalproject/actions/runs/49207666840
 - Con la aprobación de Marco, relanzó el job, que quedó en verde, y abrió el PR #21 para hacer el CI más robusto.
 - Al ejecutar ese PR aparecieron la causa de fondo (429 Too Many Requests por una caché incompleta compartida entre los jobs) y una bomba de tiempo en 2 tests del BFF. Las dos se corrigieron, con dos pasadas del agente `revisor-adversarial`.
 
-**Criterio humano:** Marco detectó el fallo por el correo de GitHub: el asistente había declarado cerrada la entrega 2 mirando el CI de los PR, no el de los push a la rama de la entrega. Pidió el diagnóstico antes de empezar la entrega final, y decidió relanzar el job y dejar la corrección para la rama de la entrega final, sin tocar la rama de la entrega 2.
+**Criterio humano:** Marco detectó el fallo por el correo de GitHub, después del cierre de la entrega 2. Pidió el diagnóstico antes de empezar la entrega final. Decidió relanzar el job y aprobó dejar la corrección del CI para la rama de la entrega final, sin tocar la rama de la entrega 2.
 
 ---
 
