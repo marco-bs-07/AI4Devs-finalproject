@@ -19,7 +19,8 @@ function servidor(manejar: (req: IncomingMessage, res: ServerResponse) => void):
   });
 }
 
-const firmador = crearFirmadorJwtInterno(SECRETO_INTERNO, relojManual().reloj);
+const { reloj } = relojManual();
+const firmador = crearFirmadorJwtInterno(SECRETO_INTERNO, reloj);
 const CTX = {
   usuarioId: 'a-1',
   rut: '12345678-5',
@@ -71,6 +72,8 @@ describe('operacionesClient (spec HU-03, T8)', () => {
       claims = jwt.verify(req.headers.authorization!.replace('Bearer ', ''), SECRETO_INTERNO, {
         audience: 'tav-servicios',
         issuer: 'tav-bff',
+        // Se verifica con el mismo reloj fijo que firmó; con la hora real el token "caduca" con el calendario.
+        clockTimestamp: Math.floor(reloj().getTime() / 1000),
       }) as jwt.JwtPayload;
       let datos = '';
       req.on('data', (c) => (datos += c));
