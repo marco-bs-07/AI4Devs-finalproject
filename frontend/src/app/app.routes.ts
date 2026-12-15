@@ -23,9 +23,8 @@ export const routes: Routes = [
       },
       {
         path: 'firma',
-        canActivate: [funcionalidadGuard('FIRMAR')],
-        loadComponent: enConstruccion,
-        data: { titulo: 'Firmar operaciones' },
+        canActivate: [funcionalidadGuard('FIRMAR'), apoderadoGuard],
+        loadComponent: () => import('./features/firma/bandeja-firma').then((m) => m.BandejaFirma),
       },
       {
         path: 'liberacion',

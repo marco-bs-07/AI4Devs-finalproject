@@ -37,10 +37,21 @@ describe('Layout', () => {
 
   it('Bruno (apoderado: FIRMAR y CONSULTAR) no ve Registrar (HU-03)', async () => {
     await renderizar(
-      sesionDe('Bruno Apoderado', 'Inversiones Los Robles SpA', ['FIRMAR', 'CONSULTAR']),
+      sesionDe(
+        'Bruno Apoderado',
+        'Inversiones Los Robles SpA',
+        ['FIRMAR', 'CONSULTAR'],
+        'APODERADO',
+      ),
     );
 
-    expect(opcionesMenu()).toEqual(['Firmar', 'Consultar']);
+    expect(opcionesMenu()).toEqual(['Firmar', 'Consultar', 'Token virtual']);
+  });
+
+  it('un delegado con FIRMAR no ve Firmar: firmar exige ser apoderado (HU-04, RN-08)', async () => {
+    await renderizar(sesionDe('Delegado', 'Inversiones Los Robles SpA', ['FIRMAR', 'CONSULTAR']));
+
+    expect(opcionesMenu()).toEqual(['Consultar']);
   });
 
   it('Elena entra con Comercial Pacífico como delegada (Registrar y Consultar)', async () => {

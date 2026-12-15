@@ -25,7 +25,11 @@ async function navegarCon(sesion: Sesion | null, url: string): Promise<string> {
           canActivate: [sesionGuard],
           children: [
             { path: '', component: Pagina },
-            { path: 'firma', canActivate: [funcionalidadGuard('FIRMAR')], component: Pagina },
+            {
+              path: 'firma',
+              canActivate: [funcionalidadGuard('FIRMAR'), apoderadoGuard],
+              component: Pagina,
+            },
             { path: 'registro', canActivate: [funcionalidadGuard('REGISTRAR')], component: Pagina },
             { path: 'token-virtual', canActivate: [apoderadoGuard], component: Pagina },
           ],
@@ -69,6 +73,28 @@ describe('guards', () => {
 
   it('con la funcionalidad deja pasar', async () => {
     expect(await navegarCon(SESION_ANA, '/registro')).toBe('/registro');
+  });
+
+  describe('/firma: FIRMAR y apoderado (HU-04)', () => {
+    it('Carla (apoderada con FIRMAR) entra', async () => {
+      const carla = sesionDe('Carla', 'Inversiones Los Robles SpA', ['FIRMAR'], 'APODERADO');
+      expect(await navegarCon(carla, '/firma')).toBe('/firma');
+    });
+
+    it('un delegado con FIRMAR vuelve al inicio', async () => {
+      const delegado = sesionDe('Delegado', 'Inversiones Los Robles SpA', ['FIRMAR']);
+      expect(await navegarCon(delegado, '/firma')).toBe('/');
+    });
+
+    it('un apoderado sin FIRMAR vuelve al inicio', async () => {
+      const apoderado = sesionDe(
+        'Apoderado',
+        'Inversiones Los Robles SpA',
+        ['CONSULTAR'],
+        'APODERADO',
+      );
+      expect(await navegarCon(apoderado, '/firma')).toBe('/');
+    });
   });
 
   describe('apoderadoGuard (HU-10)', () => {

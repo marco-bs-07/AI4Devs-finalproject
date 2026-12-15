@@ -60,6 +60,25 @@ describe('interceptores', () => {
     expect(navegar).not.toHaveBeenCalled();
   });
 
+  it('un 401 TOTP_INVALIDO (clave dinámica incorrecta) no cierra la sesión (HU-04)', async () => {
+    const peticion = firstValueFrom(http.post('/api/v1/operaciones/firmas', {}));
+    backend
+      .expectOne('/api/v1/operaciones/firmas')
+      .flush({ codigo: 'TOTP_INVALIDO' }, { status: 401, statusText: 'Unauthorized' });
+    await expect(peticion).rejects.toMatchObject({ status: 401 });
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(navegar).not.toHaveBeenCalled();
+  });
+
+  it('un 401 NO_AUTENTICADO en la firma sí lleva al login', async () => {
+    const peticion = firstValueFrom(http.post('/api/v1/operaciones/firmas', {}));
+    backend
+      .expectOne('/api/v1/operaciones/firmas')
+      .flush({ codigo: 'NO_AUTENTICADO' }, { status: 401, statusText: 'Unauthorized' });
+    await expect(peticion).rejects.toMatchObject({ status: 401 });
+    expect(navegar).toHaveBeenCalledWith(['/login']);
+  });
+
   it('otros errores no redirigen', async () => {
     const peticion = firstValueFrom(http.get('/api/v1/salud'));
     backend.expectOne('/api/v1/salud').flush({}, { status: 503, statusText: 'Unavailable' });

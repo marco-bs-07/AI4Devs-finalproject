@@ -18,7 +18,12 @@ const con =
  */
 export const OPCIONES_MENU: OpcionMenu[] = [
   { etiqueta: 'Registrar', ruta: '/registro', visible: con('REGISTRAR') },
-  { etiqueta: 'Firmar', ruta: '/firma', visible: con('FIRMAR') },
+  // RN-08: firmar exige además ser apoderado (HU-04)
+  {
+    etiqueta: 'Firmar',
+    ruta: '/firma',
+    visible: (e) => con('FIRMAR')(e) && e.tipo === 'APODERADO',
+  },
   { etiqueta: 'Liberar', ruta: '/liberacion', visible: con('LIBERAR') },
   { etiqueta: 'Consultar', ruta: '/consulta', visible: con('CONSULTAR') },
   { etiqueta: 'Token virtual', ruta: '/token-virtual', visible: (e) => e.tipo === 'APODERADO' },

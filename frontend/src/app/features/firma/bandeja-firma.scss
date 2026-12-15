@@ -1,0 +1,105 @@
+:host {
+  display: block;
+}
+
+.cabecera {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.bandeja {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid rgb(0 0 0 / 12%);
+    text-align: left;
+  }
+
+  .numero {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  tr.marcada {
+    background: rgb(0 90 160 / 6%);
+  }
+}
+
+.acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.aviso,
+.error {
+  color: #b3261e;
+}
+
+.vacia {
+  margin-top: 1.5rem;
+}
+
+.fondo {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 40%);
+  z-index: 10;
+}
+
+.dialogo {
+  min-width: 22rem;
+  max-width: 90vw;
+  padding: 1.5rem;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+
+.clave {
+  width: 9rem;
+  font-size: 1.6rem;
+  letter-spacing: 0.4rem;
+  text-align: center;
+  padding: 0.3rem;
+}
+
+.resultados {
+  list-style: none;
+  padding: 0;
+
+  li {
+    display: flex;
+    gap: 0.6rem;
+    padding: 0.25rem 0;
+  }
+
+  .num {
+    min-width: 3.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .FIRMA_COMPLETA .icono {
+    color: #1b6e20;
+  }
+
+  .RECHAZADA .icono {
+    color: #b3261e;
+  }
+}
+
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

@@ -1,0 +1,125 @@
+<header class="cabecera">
+  <h1>Operaciones por firmar</h1>
+  @if (estado() === 'lista' && operaciones().length > 0) {
+    <p class="contador" aria-live="polite">Seleccionadas: {{ cantidad() }}/10</p>
+  }
+</header>
+
+@switch (estado()) {
+  @case ('cargando') {
+    <p role="status">Cargando operaciones…</p>
+  }
+  @case ('error') {
+    <p role="alert">No se pudo cargar la bandeja. Intente nuevamente.</p>
+    <button mat-flat-button type="button" (click)="reintentar()">Reintentar</button>
+  }
+  @case ('lista') {
+    @if (operaciones().length === 0) {
+      <p class="vacia">No hay operaciones por firmar</p>
+    } @else {
+      <table class="bandeja">
+        <thead>
+          <tr>
+            <th scope="col"><span class="oculto">Seleccionar</span></th>
+            <th scope="col">N° Op.</th>
+            <th scope="col">Beneficiario</th>
+            <th scope="col">Banco</th>
+            <th scope="col">Cuenta cargo</th>
+            <th scope="col" class="numero">Monto</th>
+            <th scope="col">Curse</th>
+            <th scope="col">Estado</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (op of operaciones(); track op.id) {
+            <tr [class.marcada]="seleccionada(op.id)">
+              <td>
+                <mat-checkbox
+                  [checked]="seleccionada(op.id)"
+                  (change)="
+                    alternar(op.id, $event.checked); $event.source.checked = seleccionada(op.id)
+                  "
+                  [aria-label]="'Seleccionar operación ' + op.numero"
+                />
+              </td>
+              <td>{{ op.numero }}</td>
+              <td>{{ op.nombreBeneficiario }}</td>
+              <td>{{ op.bancoAbonoNombre }}</td>
+              <td>{{ op.cuentaCargo | cuenta }}</td>
+              <td class="numero">{{ formatearMonto(op.monto) }}</td>
+              <td>{{ formatearFecha(op.fechaCurse) }}</td>
+              <td>{{ nombreEstado(op.estado) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (avisoMaximo()) {
+        <p role="alert" class="aviso">Máximo 10 operaciones por lote</p>
+      }
+      <div class="acciones">
+        <button mat-flat-button type="button" [disabled]="cantidad() === 0" (click)="abrirClave()">
+          Firmar seleccionadas
+        </button>
+      </div>
+    }
+  }
+}
+
+@if (pidiendoClave()) {
+  <div class="fondo">
+    <div class="dialogo" role="dialog" aria-modal="true" aria-labelledby="titulo-clave">
+      <h2 id="titulo-clave">Ingrese su clave dinámica</h2>
+      <label class="oculto" for="clave">Clave dinámica</label>
+      <input
+        #campo
+        id="clave"
+        class="clave"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        maxlength="6"
+        [value]="codigo()"
+        (input)="escribirCodigo(campo.value); campo.value = codigo()"
+        (keydown.enter)="confirmar()"
+        [disabled]="enviando()"
+      />
+      @if (errorClave(); as error) {
+        <p role="alert" class="error">{{ error }}</p>
+      }
+      <div class="acciones">
+        <button mat-button type="button" (click)="cancelarClave()" [disabled]="enviando()">
+          Cancelar
+        </button>
+        <button
+          mat-flat-button
+          type="button"
+          (click)="confirmar()"
+          [disabled]="!codigoCompleto() || enviando()"
+        >
+          Confirmar
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (resultados(); as lista) {
+  <div class="fondo">
+    <div class="dialogo" role="dialog" aria-modal="true" aria-labelledby="titulo-resultado">
+      <h2 id="titulo-resultado">Resultado de la firma</h2>
+      <ul class="resultados">
+        @for (r of lista; track r.operacionId) {
+          <li [class]="r.resultado">
+            <span class="icono" aria-hidden="true">{{
+              r.resultado === 'FIRMA_COMPLETA' ? '✔' : r.resultado === 'FIRMA_PARCIAL' ? '◐' : '✖'
+            }}</span>
+            <span class="num">{{ numeroDe(r) }}</span>
+            <span>{{ describir(r) }}</span>
+          </li>
+        }
+      </ul>
+      <div class="acciones">
+        <button mat-flat-button type="button" (click)="aceptarResultado()">Aceptar</button>
+      </div>
+    </div>
+  </div>
+}

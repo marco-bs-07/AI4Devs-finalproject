@@ -31,7 +31,14 @@ export const credencialesInterceptor: HttpInterceptorFn = (req, next) =>
 /** Rutas cuyo 401 es parte del flujo normal y no deben redirigir (evita bucles). */
 const SIN_REDIRECCION = ['/api/v1/auth/login', '/api/v1/sesion'];
 
-/** 401 en cualquier otra llamada = sesión expirada: limpiar y volver al login. */
+/** 401 TOTP_INVALIDO (HU-04): la clave dinámica era incorrecta, la sesión sigue viva. */
+const esTotpInvalido = (error: HttpErrorResponse): boolean =>
+  (error.error as { codigo?: unknown } | null)?.codigo === 'TOTP_INVALIDO';
+
+/**
+ * 401 en cualquier otra llamada = sesión expirada: limpiar y volver al login. Salvo TOTP_INVALIDO, que lo
+ * resuelve la pantalla de firma.
+ */
 export const noAutenticadoInterceptor: HttpInterceptorFn = (req, next) => {
   const sesion = inject(SesionService);
   const router = inject(Router);
@@ -40,6 +47,7 @@ export const noAutenticadoInterceptor: HttpInterceptorFn = (req, next) => {
       if (
         error instanceof HttpErrorResponse &&
         error.status === 401 &&
+        !esTotpInvalido(error) &&
         !SIN_REDIRECCION.some((ruta) => req.url.endsWith(ruta))
       ) {
         sesion.limpiar();
