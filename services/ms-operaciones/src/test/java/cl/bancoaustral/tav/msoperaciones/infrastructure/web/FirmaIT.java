@@ -174,6 +174,34 @@ class FirmaIT extends BaseOperacionesIT {
     }
 
     @Test
+    void e6CarlaFirmaElLoteMixtoDelGherkin() throws Exception {
+        UUID parcial = operacion(40_000_000);
+        UUID sinFirmas = operacion(120_000_000);
+        UUID grande = operacion(800_000_000);
+        poderes(DIEGO_RUT, "[]", "FIRMA_PARCIAL", "Directorio");
+        firmarLote(token(diego()), parcial);
+        poderes(CARLA_RUT, "[\"" + DIEGO_RUT + "\"]", "FIRMA_COMPLETA", "Directorio");
+        poderes(CARLA_RUT, "[]", "FIRMA_PARCIAL", "Directorio");
+        SERVICIOS.stubFor(post(urlEqualTo("/poderes/evaluar-firma")).atPriority(1)
+                .withRequestBody(com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath("$.monto",
+                        com.github.tomakehurst.wiremock.client.WireMock.equalTo("800000000")))
+                .willReturn(com.github.tomakehurst.wiremock.client.WireMock.okJson(
+                        "{\"resultado\":\"MONTO_EXCEDIDO\",\"grupo\":null}")));
+
+        JsonNode r = cuerpo(firmarLote(token(carla()), parcial, sinFirmas, grande));
+
+        assertThat(r.at("/resultados/0/resultado").asText()).isEqualTo("FIRMA_COMPLETA");
+        assertThat(r.at("/resultados/1/resultado").asText()).isEqualTo("FIRMA_PARCIAL");
+        assertThat(r.at("/resultados/2/resultado").asText()).isEqualTo("RECHAZADA");
+        assertThat(r.at("/resultados/2/codigoError").asText()).isEqualTo("MONTO_EXCEDIDO");
+        // Solo cambian de estado las dos primeras
+        assertThat(filaOperacion(parcial)).containsEntry("estado", "FIRMADA")
+                .containsEntry("grupo_firma_completa", "Directorio");
+        assertThat(filaOperacion(sinFirmas)).containsEntry("estado", "FIRMA_PARCIAL");
+        assertThat(filaOperacion(grande)).containsEntry("estado", "REGISTRADA").containsEntry("version", 0);
+    }
+
+    @Test
     void firmaDuplicadaSeRechazaSinLlamarAlSimulador() throws Exception {
         UUID op = operacion(120_000_000);
         poderes(CARLA_RUT, "[]", "FIRMA_PARCIAL", "Directorio");
