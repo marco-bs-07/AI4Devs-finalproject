@@ -2090,3 +2090,31 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
   - los caracteres de control provocaban un 500;
   - los timeouts de la base respondían 500 en vez de 503.
 - **Merge:** 2026-12-14, en `feature/entrega-2-marco-bello`.
+
+**Pull Request 5 · [#21](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/21) · CI: caché por servicio y reintentos ante Maven Central; bomba de tiempo en tests del BFF**
+
+- **Origen:** Marco recibió por correo un aviso de GitHub Actions en rojo en `ms-operaciones` (merges de los PR #18 y #20). No era un fallo de código: el wrapper no pudo descargar Maven.
+- **Qué incluye:**
+  - Causa de fondo: Maven Central respondía **429** porque la caché de `setup-java` usaba una sola clave para toda la matriz.
+  - Se pasó a una caché de dependencias por servicio y otra para la distribución del wrapper, con reintentos y `max-parallel: 3`. Las actions se actualizaron a sus versiones vigentes.
+  - Al correr el PR apareció además una **bomba de tiempo** en 2 tests del BFF: firmaban el JWT con un reloj fijo y lo verificaban con la hora real. Ahora verifican con el mismo reloj.
+- **Revisión:** dos pasadas del revisor, con 10 hallazgos corregidos o justificados.
+- **Merge:** 2026-12-14, en `final-project-marco-bello`.
+
+**Pull Request 6 · [#22](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/22) · HU-12b: simulador de Firmas, Sociedades y Poderes**
+
+- **Qué incluye:**
+  - sim-firmas-poderes completo: tablas `grupo_poder` y `grupo_miembro` y la semilla;
+  - `POST /poderes/evaluar-firma`, sin estado, con el algoritmo de §2.2;
+  - `GET /poderes/cuentas/{cuenta}`.
+
+  Es la dependencia de HU-04.
+- **Decisiones de Marco (puerta 1):**
+  - los grupos se cargan en las 4 cuentas de Los Robles, para poder preparar los escenarios de HU-05;
+  - Comercial Pacífico queda sin grupos;
+  - `FIRMA_PARCIAL` informa el grupo pendiente, para el texto del wireframe;
+  - F3 se reescribe según el algoritmo.
+- **Revisión:**
+  - el `analista-qa` verificó a mano los resultados esperados antes de la puerta 1;
+  - el revisor encontró 10 hallazgos menores en dos pasadas. El principal: un grupo corrupto en la base respondía 500 a toda la cuenta; ahora se descarta con un WARN.
+- **Merge:** 2026-12-14, en `final-project-marco-bello`.
