@@ -4,11 +4,8 @@ import cl.bancoaustral.tav.comun.errores.ErrorApi;
 import cl.bancoaustral.tav.comun.seguridad.ContextoUsuario;
 import cl.bancoaustral.tav.msoperaciones.application.BandejaFirmaUseCase;
 import cl.bancoaustral.tav.msoperaciones.application.FirmarLoteUseCase;
-import cl.bancoaustral.tav.msoperaciones.application.LoteInvalidoException;
 import cl.bancoaustral.tav.msoperaciones.application.SolicitanteFirma;
 import cl.bancoaustral.tav.msoperaciones.domain.Rut;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,7 +13,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.MediaType;
@@ -68,7 +64,7 @@ public class FirmasController {
             @RequestBody(required = false) String cuerpo) {
         SolicitanteFirma solicitante = solicitante(contexto);
         firmar.autorizar(solicitante);
-        return LoteFirmaResponse.de(firmar.ejecutar(solicitante, operacionIds(cuerpo)));
+        return LoteFirmaResponse.de(firmar.ejecutar(solicitante, LecturaLote.operacionIds(json, cuerpo)));
     }
 
     @Operation(summary = "Bandeja de firma (HU-04): REGISTRADA y FIRMA_PARCIAL de la empresa activa, firmables "
@@ -94,31 +90,5 @@ public class FirmasController {
         }
         return new SolicitanteFirma(contexto.usuarioId(), new Rut(contexto.rut()), contexto.empresaId(),
                 contexto.tipo(), contexto.funcionalidades());
-    }
-
-    /** {operacionIds: [uuid]}: cualquier otra forma es un lote inválido. Tamaño y repetidos los valida el caso de uso. */
-    private List<UUID> operacionIds(String cuerpo) {
-        JsonNode nodo;
-        try {
-            nodo = cuerpo == null ? null : json.readTree(cuerpo);
-        } catch (JsonProcessingException e) {
-            nodo = null;
-        }
-        JsonNode ids = nodo == null || !nodo.isObject() ? null : nodo.get("operacionIds");
-        if (ids == null || !ids.isArray()) {
-            throw new LoteInvalidoException("operacionIds es obligatorio y debe ser una lista");
-        }
-        List<UUID> resultado = new ArrayList<>();
-        for (JsonNode id : ids) {
-            if (!id.isTextual()) {
-                throw new LoteInvalidoException("operacionIds solo admite identificadores");
-            }
-            try {
-                resultado.add(UUID.fromString(id.asText()));
-            } catch (IllegalArgumentException e) {
-                throw new LoteInvalidoException("operacionIds solo admite identificadores");
-            }
-        }
-        return resultado;
     }
 }
