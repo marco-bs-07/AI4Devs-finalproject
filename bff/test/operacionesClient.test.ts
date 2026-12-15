@@ -145,3 +145,146 @@ describe('operacionesClient (spec HU-03, T8)', () => {
     expect(e.problema.codigo).toBe('SERVICIO_NO_DISPONIBLE');
   });
 });
+
+describe('operacionesClient · firma y bandeja (spec HU-04, T13)', () => {
+  const CTX_FIRMA = { ...CTX, tipo: 'APODERADO', funcionalidades: ['FIRMAR'] };
+  const ID = '0f000000-0000-4000-8000-000000000003';
+  const LOTE = {
+    resumen: { total: 1, exitosas: 0, rechazadas: 1, interno: 'x' },
+    resultados: [
+      {
+        operacionId: ID,
+        numero: 1002,
+        resultado: 'RECHAZADA',
+        estado: 'REGISTRADA',
+        grupo: null,
+        codigoError: 'SIN_PODERES',
+        mensaje: 'No tiene poderes sobre la cuenta cargo',
+        version: 3,
+      },
+    ],
+  };
+
+  it('firmar hace POST /operaciones/firmas solo con los IDs y devuelve solo los campos del contrato', async () => {
+    let ruta: string | undefined;
+    let body = '';
+    let claims: jwt.JwtPayload | undefined;
+    let cid: string | undefined;
+    const url = await servidor((req, res) => {
+      ruta = `${req.method} ${req.url}`;
+      cid = req.headers['x-correlation-id'] as string;
+      claims = jwt.decode(req.headers.authorization!.replace('Bearer ', '')) as jwt.JwtPayload;
+      req.on('data', (c) => (body += c));
+      req.on('end', () =>
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(LOTE)),
+      );
+    });
+
+    const r = await crearOperacionesClient(url, firmador, 1000, () => 'cid-1').firmar(CTX_FIRMA, [
+      ID,
+    ]);
+
+    expect(ruta).toBe('POST /operaciones/firmas');
+    expect(JSON.parse(body)).toEqual({ operacionIds: [ID] });
+    expect(cid).toBe('cid-1');
+    expect(claims).toMatchObject({ sub: 'a-1', tipo: 'APODERADO', funcionalidades: ['FIRMAR'] });
+    expect(r).toEqual({
+      resumen: { total: 1, exitosas: 0, rechazadas: 1 },
+      resultados: [
+        {
+          operacionId: ID,
+          numero: 1002,
+          resultado: 'RECHAZADA',
+          estado: 'REGISTRADA',
+          grupo: null,
+          codigoError: 'SIN_PODERES',
+          mensaje: 'No tiene poderes sobre la cuenta cargo',
+        },
+      ],
+    });
+  });
+
+  it('bandejaFirma hace GET /operaciones/bandeja-firma y devuelve solo los campos del contrato', async () => {
+    let ruta: string | undefined;
+    const fila = {
+      id: ID,
+      numero: 1002,
+      cuentaCargo: '0011223344',
+      nombreBeneficiario: 'Servicios Andes SpA',
+      bancoAbonoNombre: 'Banco Cordillera',
+      monto: 120_000_000,
+      fechaCurse: '2026-12-15',
+      estado: 'REGISTRADA',
+    };
+    const url = await servidor((req, res) => {
+      ruta = `${req.method} ${req.url}`;
+      res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify([{ ...fila, empresaId: 'e-1' }]));
+    });
+
+    const r = await crearOperacionesClient(url, firmador, 1000).bandejaFirma(CTX_FIRMA);
+
+    expect(ruta).toBe('GET /operaciones/bandeja-firma');
+    expect(r).toEqual([fila]);
+  });
+
+  it('400 LOTE_INVALIDO y 403 SIN_FUNCIONALIDAD del servicio se reenvían', async () => {
+    for (const [status, codigo] of [
+      [400, 'LOTE_INVALIDO'],
+      [403, 'SIN_FUNCIONALIDAD'],
+    ] as const) {
+      const url = await servidor((_req, res) =>
+        res
+          .writeHead(status, { 'Content-Type': 'application/problem+json' })
+          .end(JSON.stringify({ status, codigo, title: 't', instance: '/operaciones/firmas' })),
+      );
+      const error = await crearOperacionesClient(url, firmador, 1000)
+        .firmar(CTX_FIRMA, [ID])
+        .catch((e: unknown) => e);
+      expect((error as ProblemaHttp).problema).toMatchObject({ status, codigo });
+      expect((error as ProblemaHttp).problema).not.toHaveProperty('instance');
+      await new Promise<void>((r) => srv!.close(() => r()));
+      srv = undefined;
+    }
+  });
+
+  it.each([
+    ['500', 500, '{}'],
+    ['401 del servicio', 401, '{"codigo":"TOKEN_INTERNO_INVALIDO"}'],
+    ['200 sin resultados', 200, '{"resumen":{}}'],
+    [
+      '200 con un resultado desconocido',
+      200,
+      JSON.stringify({ resumen: {}, resultados: [{ operacionId: 'x', resultado: 'OK' }] }),
+    ],
+    ['200 no JSON', 200, 'no'],
+  ])('firmar: %s → 503', async (_n, status, cuerpo) => {
+    const url = await servidor((_req, res) =>
+      res.writeHead(status, { 'Content-Type': 'application/json' }).end(cuerpo),
+    );
+
+    const error = await crearOperacionesClient(url, firmador, 1000)
+      .firmar(CTX_FIRMA, [ID])
+      .catch((e: unknown) => e);
+
+    expect((error as ProblemaHttp).problema.codigo).toBe('SERVICIO_NO_DISPONIBLE');
+  });
+
+  it('bandejaFirma: cuerpo que no es lista o timeout → 503', async () => {
+    let url = await servidor((_req, res) =>
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"id":"x"}'),
+    );
+    let error = await crearOperacionesClient(url, firmador, 1000)
+      .bandejaFirma(CTX_FIRMA)
+      .catch((e: unknown) => e);
+    expect((error as ProblemaHttp).problema.status).toBe(503);
+    await new Promise<void>((r) => srv!.close(() => r()));
+
+    url = await servidor(() => undefined);
+    error = await crearOperacionesClient(url, firmador, 50)
+      .bandejaFirma(CTX_FIRMA)
+      .catch((e: unknown) => e);
+    expect((error as ProblemaHttp).problema.status).toBe(503);
+  });
+});

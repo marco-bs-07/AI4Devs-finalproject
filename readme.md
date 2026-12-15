@@ -31,6 +31,7 @@ El proyecto se ejecuta **solo en local** mediante Docker Compose. Una vez levant
 
 - Portal: `http://localhost:4200`
 - Token virtual (demo): `http://localhost:4200/token-virtual`, con la sesión de un apoderado (HU-10)
+- Bandeja de firma: `http://localhost:4200/firma`, con la sesión de un apoderado con `FIRMAR` (HU-04)
 
 > **Estado de la entrega 2 (2026-12-14).** Construido y probado:
 > - TEC-01: los 9 contenedores conectados.
@@ -106,7 +107,8 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 - La operación queda en estado **REGISTRADA**. Las operaciones **no se pueden editar**.
 
 **F3. Firma de operaciones** (funcionalidad `FIRMAR`; solo apoderados)
-- Bandeja con las operaciones en **REGISTRADA** o **FIRMA PARCIAL**.
+- Bandeja con las operaciones en **REGISTRADA** o **FIRMA PARCIAL** de la empresa activa que todavía se pueden firmar (fecha no vencida y, si es hoy, antes de las 16:00) y que el usuario **aún no firmó**. No se filtra por los poderes del usuario: si no los tiene, la firma se rechaza con `SIN_PODERES`.
+- **Fechas:** no se firma una operación con fecha de curse vencida (`ESTADO_INVALIDO`, "La fecha de curse ya pasó") ni, desde las **16:00**, una con fecha de curse de hoy (`CORTE_HORARIO`): ya no se podría liberar. Ninguna de las dos aparece en la bandeja.
 - Se firma una operación o un **lote de hasta 10**, con validación de **TOTP**.
 - Cada firma la evalúa el simulador de **Firmas, Sociedades y Poderes**:
   - Si el firmante no pertenece a ningún grupo de la cuenta cargo, se rechaza con `SIN_PODERES`.
@@ -408,6 +410,19 @@ Catálogos:
 - El código se obtiene de `GET /usuarios/{id}/totp/actual`, que solo existe con el perfil `demo` (el del compose). Sin ese perfil, la pantalla dice "El token virtual no está disponible en esta instalación".
 - La CLI queda fuera de alcance (recorte, ADR-0001).
 
+#### Operaciones de demo (firma)
+
+ms-operaciones carga con `local`/`demo` 4 operaciones de Inversiones Los Robles en la cuenta `0011223344`, registradas por Ana, para probar la firma (HU-04):
+
+| Monto | Estado | Para probar |
+|---|---|---|
+| $10.000.000 | REGISTRADA | Bruno completa con "Gerencia General". El límite de Elena (E3, `MONTO_EXCEDIDO`) solo se prueba en los tests del servicio: en el portal su empresa activa es Comercial Pacífico, donde es delegada, hasta que exista el selector de empresa (HU-02 completa) |
+| $40.000.000 | FIRMA_PARCIAL (firmó Diego) | Carla completa "Directorio" o Bruno con "Gerencia General" |
+| $120.000.000 | REGISTRADA | Firma conjunta de Carla y Diego |
+| $800.000.000 | REGISTRADA | Monto excedido para todos |
+
+La fecha de curse es el **primer día hábil posterior al primer arranque** (hora de Chile). Con los días vencen y salen de la bandeja: `docker compose down -v` las regenera.
+
 #### Tests
 
 ```bash
@@ -449,7 +464,7 @@ flowchart TB
     end
 
     subgraph BFFL["Backend for Frontend"]
-        BFF["bff<br/>Node 22 + Express + TypeScript<br/>sesión JWT, autorización, TOTP (HU-04), orquestación"]
+        BFF["bff<br/>Node 22 + Express + TypeScript<br/>sesión JWT, autorización, validación del TOTP, orquestación"]
     end
 
     subgraph Core["Microservicios de negocio (Spring Boot 3.5 / Java 25)"]
@@ -531,7 +546,9 @@ flowchart TB
 >
 > **Implementado en la entrega final:** sim-firmas-poderes completo (HU-12b); en ms-usuarios, `POST /usuarios/{id}/totp/validar` y `GET /usuarios/{id}/totp/actual` (HU-10).
 >
-> El resto es el diseño objetivo de las HU pendientes: la consulta, la firma, la liberación y la anulación en ms-operaciones (HU-04 a HU-07). El BFF empieza a usar `totp/validar` al firmar en HU-04.
+> **Implementado en la entrega final (HU-04):** en ms-operaciones, `POST /operaciones/firmas` y `GET /operaciones/bandeja-firma`; el BFF valida el TOTP con `totp/validar` antes de firmar.
+>
+> El resto es el diseño objetivo de las HU pendientes: la consulta, la liberación y la anulación en ms-operaciones (HU-05 a HU-07).
 
 **ms-usuarios**
 
@@ -549,7 +566,8 @@ flowchart TB
 | `POST /operaciones` | Registrar |
 | `GET /operaciones?estado=&desde=&hasta=` | Listar por empresa |
 | `GET /operaciones/{id}` | Detalle, historial y firmas |
-| `POST /operaciones/firmas` | Firmar un lote de 1 a 10 |
+| `POST /operaciones/firmas` | Firmar un lote de 1 a 10 (`{operacionIds}`; el TOTP ya lo validó el BFF): `200 {resumen, resultados[]}`, uno por operación y en el orden del request. Lote vacío, de más de 10, con repetidas o mal formado → 400 `LOTE_INVALIDO` (HU-04) |
+| `GET /operaciones/bandeja-firma` | Bandeja de firma: REGISTRADA y FIRMA_PARCIAL de la empresa activa, firmables ahora y sin firma del usuario, por fecha de curse y número: `[{id, numero, cuentaCargo, nombreBeneficiario, bancoAbonoNombre, monto, fechaCurse, estado}]` (HU-04) |
 | `POST /operaciones/liberaciones` | Liberar un lote de 1 a 10 |
 | `POST /operaciones/{id}/anulacion` | Anular |
 
@@ -659,7 +677,7 @@ AI4Devs-finalproject/
 ├── bff/                           # Node 22 + Express + TypeScript
 │   └── src/
 │       ├── routes/                # /api/v1/auth, /sesion, /operaciones, /catalogos
-│       ├── middlewares/           # sesión y autorización, correlation-id, errores (TOTP: HU-04)
+│       ├── middlewares/           # sesión y autorización, correlation-id, errores (el TOTP se valida en la ruta de la firma, HU-04)
 │       ├── seguridad/             # cookie de sesión y JWT interno
 │       ├── domain/                # Rut, reloj inyectable, tipos de sesión
 │       ├── clients/               # clientes HTTP a cada microservicio
@@ -751,8 +769,8 @@ flowchart LR
 | **Contraseñas** | Hash bcrypt (coste 12). Ante un RUT inexistente se compara contra un hash ficticio, para que el tiempo de respuesta no revele qué RUT existen, y el error es siempre el mismo genérico (`CREDENCIALES_INVALIDAS`). El bloqueo por intentos queda fuera por el recorte de ADR-0001. |
 | **Sesión** | El BFF emite un JWT firmado (HS256, `iss`/`aud` `tav-portal`) en la cookie `TAV_SESSION` (`HttpOnly`, `SameSite=Strict`, `Path=/` y `Secure` según `COOKIE_SECURE`). Ventana deslizante de 15 min de inactividad, con un tope absoluto de 8 h desde el login. El token nunca se expone a JavaScript. La sesión no tiene estado: el logout borra la cookie, pero no la revoca, y los cambios de permisos se aplican en el siguiente login (riesgo aceptado en la spec de HU-01). |
 | **CSRF** | `SameSite=Strict` en la cookie de sesión. El token *double-submit* (`X-XSRF-TOKEN`) queda fuera por el recorte de ADR-0001. |
-| **Segundo factor** | TOTP RFC 6238 (6 dígitos, 30 s, ventana ±1), exigido solo para firmar. La semilla se guarda cifrada con AES-256-GCM. **Antirreplay:** se guarda el último paso usado y un código no se acepta dos veces. Sin bloqueo por intentos (recorte de ADR-0001). Construido en ms-usuarios (HU-10); el BFF lo exige al firmar desde HU-04. |
-| **Autorización por capas** | El BFF valida la funcionalidad de la empresa activa y `ms-operaciones` la **vuelve a validar** con el contexto del JWT interno. Firmar exige además ser APODERADO en la empresa (HU-04). Nunca se confía en el frontend. |
+| **Segundo factor** | TOTP RFC 6238 (6 dígitos, 30 s, ventana ±1), exigido solo para firmar. La semilla se guarda cifrada con AES-256-GCM. **Antirreplay:** se guarda el último paso usado y un código no se acepta dos veces. Sin bloqueo por intentos (recorte de ADR-0001). Construido en ms-usuarios (HU-10) y exigido por el BFF al firmar (HU-04): se valida después de la autorización y del lote, así que una solicitud inválida no gasta el código. |
+| **Autorización por capas** | El BFF valida la funcionalidad de la empresa activa y `ms-operaciones` la **vuelve a validar** con el contexto del JWT interno. Firmar exige además ser APODERADO en la empresa (HU-04, en el BFF y en ms-operaciones). Nunca se confía en el frontend. |
 | **Comunicación interna** | El BFF propaga un **JWT interno** (HS256, `iss=tav-bff`, `aud=tav-servicios`, 60 s) con `usuarioId`, `rut`, `empresaId`, `empresaRut` (RUT de la empresa activa), `tipo` y `funcionalidades`. Los microservicios solo aceptan peticiones con ese token válido, mediante la librería común `tav-comun` (ADR-0003); la única excepción es `/actuator/health`. Para `autenticar`, que aún no tiene usuario, se usa un token de servicio (`sub=bff`), que es *fail-closed*: solo lo aceptan las rutas que el servicio declara en `tav.seguridad.jwt-interno.rutas-token-servicio`. Además se rechazan los tokens con una vigencia mayor a 60 s + 5 s. El secreto es distinto del de la sesión. |
 | **Aislamiento de red** | Solo nginx se expone al host. Los servicios y la base de datos no son accesibles desde fuera de la red Docker. |
 | **Mínimo privilegio en BD** | Un usuario de PostgreSQL por servicio, con permisos solo sobre su schema. |
@@ -773,8 +791,8 @@ Estrategia en pirámide, con el foco en las reglas de negocio.
 |---|---|---|
 | Unitarios de dominio | JUnit 5, AssertJ, Mockito | Reglas puras sin Spring. Reloj inyectable (`Clock`) para horarios. |
 | Integración | Spring Boot Test, Testcontainers (PostgreSQL), WireMock | Controladores, persistencia, migraciones y clientes REST con dependencias simuladas. |
-| Contrato | WireMock en los tests de integración (sin Spring Cloud Contract ni Pact: recorte de ADR-0001) | Stubs que reproducen el contrato de la §2.2 para `ms-feriados`, `ms-bancos` y `sim-core-cuentas` (y `sim-firmas-poderes` desde HU-04). |
-| BFF | Jest, Supertest | Middlewares de sesión y autorización (TOTP: HU-04); mapeo de errores. |
+| Contrato | WireMock en los tests de integración (sin Spring Cloud Contract ni Pact: recorte de ADR-0001) | Stubs que reproducen el contrato de la §2.2 para `ms-feriados`, `ms-bancos` y `sim-core-cuentas` y `sim-firmas-poderes` (HU-04). |
+| BFF | Jest, Supertest | Middlewares de sesión y autorización, validación del TOTP al firmar (HU-04); mapeo de errores. |
 | Frontend | Jest/Vitest, Angular Testing Library | Validadores (RUT, fecha hábil), formularios y bandejas. |
 | E2E | Playwright | Flujo completo con usuarios semilla. |
 
@@ -1073,7 +1091,7 @@ Transferencia de alto valor. Agregado raíz del dominio.
 
 Índices: `(empresa_id, estado)` para las bandejas, `(fecha_curse, estado)` para los jobs y `(estado_cargo)` para la conciliación (parcial: solo `PENDIENTE` y `EN_PROCESO`).
 
-> **Estado de implementación (HU-03):** existen `operacion` (V2) e `historial_estado` (V3). `firma` y `shedlock`, y las semillas de operaciones en distintos estados, se crean con las HU que las usan (HU-04 y HU-05).
+> **Estado de implementación:** existen `operacion` (V2) e `historial_estado` (V3) desde HU-03, y `firma` (V4) desde HU-04, con la semilla de demo `V1000__semilla_operaciones.sql` (4 operaciones para la firma). `shedlock` y las semillas de liberación llegan con HU-05.
 
 #### `operaciones.firma`
 Firma **aceptada** de un apoderado sobre una operación. Las firmas rechazadas no se guardan aquí; quedan en `historial_estado` como evento `FIRMA_RECHAZADA`.
@@ -1088,7 +1106,7 @@ Firma **aceptada** de un apoderado sobre una operación. Las firmas rechazadas n
 | grupo_completado | `varchar(80)` | NULL | Grupo completado (si aplica) |
 | firmado_en | `timestamptz` | NOT NULL | Momento de la firma |
 
-Restricción: `UNIQUE (operacion_id, usuario_id)`, que respalda la regla RN-11.
+Restricciones: `UNIQUE (operacion_id, usuario_id)`, que respalda la regla RN-11, y `CHECK` de que `grupo_completado` va solo en las firmas `COMPLETA`.
 
 #### `operaciones.historial_estado`
 Bitácora inmutable de eventos de la operación. Relación 1:N con `operacion`.
@@ -1167,7 +1185,7 @@ Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de ca
 
 ## 4. Especificación de la API
 
-Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). En la entrega 2 está implementado `POST /operaciones` (HU-03); `/operaciones/firmas` y `/operaciones/liberaciones` son el diseño objetivo de HU-04 y HU-05. Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
+Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). Están implementados `POST /operaciones` (HU-03) y `POST /operaciones/firmas` (HU-04); `/operaciones/liberaciones` es el diseño objetivo de HU-05. La bandeja de firma (`GET /api/v1/operaciones/bandeja-firma`, HU-04) responde la lista de la §2.2 con la misma autorización que la firma. Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
 
 ```yaml
 openapi: 3.0.3
@@ -1270,7 +1288,14 @@ paths:
   /operaciones/firmas:
     post:
       summary: Firmar un lote de 1 a 10 operaciones
-      description: Requiere la funcionalidad FIRMAR, ser APODERADO en la empresa activa y un TOTP válido. Cada operación se evalúa de forma independiente contra sim-firmas-poderes; una firma rechazada no altera el estado de la operación.
+      description: >-
+        Requiere la funcionalidad FIRMAR, ser APODERADO en la empresa activa y un TOTP válido. El BFF valida en este
+        orden: autorización (403), lote (400 LOTE_INVALIDO), codigoTotp (400 SOLICITUD_INVALIDA) y TOTP (401
+        TOTP_INVALIDO); así una solicitud inválida no gasta la clave. Cada operación se evalúa de forma independiente
+        contra sim-firmas-poderes; una firma rechazada no altera el estado de la operación y queda en el historial
+        como FIRMA_RECHAZADA. codigoError por operación: SIN_PODERES, MONTO_EXCEDIDO, FIRMA_DUPLICADA,
+        ESTADO_INVALIDO (también con fecha de curse vencida), CORTE_HORARIO (fecha de hoy desde las 16:00),
+        OPERACION_NO_ENCONTRADA (no existe o es de otra empresa) o SERVICIO_NO_DISPONIBLE.
       operationId: firmarOperaciones
       requestBody:
         required: true
@@ -1308,12 +1333,14 @@ paths:
                     codigoError: MONTO_EXCEDIDO
                     mensaje: El monto excede el límite de sus poderes
         '400':
-          description: Lote vacío o con más de 10 operaciones (LOTE_INVALIDO)
+          description: >-
+            Lote vacío, con más de 10, con repetidas o con IDs mal formados (LOTE_INVALIDO); codigoTotp ausente o
+            que no son 6 dígitos (SOLICITUD_INVALIDA, errores[] con OBLIGATORIO o VALOR_INVALIDO)
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problema' }
         '401':
-          description: Sesión inválida o TOTP inválido (TOTP_INVALIDO)
+          description: Sesión inválida (NO_AUTENTICADO) o TOTP incorrecto o ya utilizado (TOTP_INVALIDO); este último no cierra la sesión
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problema' }
@@ -1321,6 +1348,26 @@ paths:
                 title: Clave dinámica inválida
                 status: 401
                 codigo: TOTP_INVALIDO
+        '403': { $ref: '#/components/responses/SinFuncionalidad' }
+
+  /operaciones/bandeja-firma:
+    get:
+      summary: Bandeja de firma de la empresa activa
+      description: >-
+        Misma autorización que la firma (FIRMAR y APODERADO en la empresa activa). Devuelve las operaciones
+        REGISTRADA y FIRMA_PARCIAL de la empresa que todavía se pueden firmar (fecha de curse no vencida y, si es
+        hoy, antes de las 16:00) y que el usuario aún no firmó, ordenadas por fecha de curse y número. No filtra por
+        los poderes del usuario: eso lo evalúa sim-firmas-poderes al firmar.
+      operationId: bandejaFirma
+      responses:
+        '200':
+          description: Operaciones firmables (puede ser una lista vacía)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OperacionBandeja' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
         '403': { $ref: '#/components/responses/SinFuncionalidad' }
 
   /operaciones/liberaciones:
@@ -1432,6 +1479,17 @@ components:
         estado: { $ref: '#/components/schemas/EstadoOperacion' }
         estadoCargo: { type: string, enum: [SIN_CARGO, PENDIENTE, EN_PROCESO, APLICADO, RECHAZADO, REVERSADO] }
         creadoEn: { type: string, format: date-time }
+    OperacionBandeja:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        numero: { type: integer, format: int64 }
+        cuentaCargo: { type: string, description: Cuenta de la propia empresa; el portal la muestra enmascarada }
+        nombreBeneficiario: { type: string }
+        bancoAbonoNombre: { type: string }
+        monto: { type: integer, format: int64 }
+        fechaCurse: { type: string, format: date }
+        estado: { type: string, enum: [REGISTRADA, FIRMA_PARCIAL] }
     EstadoOperacion:
       type: string
       enum: [REGISTRADA, FIRMA_PARCIAL, FIRMADA, LIBERADA, RECHAZADA, ANULADA, CADUCADA]
@@ -1460,11 +1518,14 @@ components:
         rechazadas: { type: integer }
     ResultadoBase:
       type: object
-      required: [operacionId, resultado, estado]
+      required: [operacionId, resultado]
       properties:
         operacionId: { type: string, format: uuid }
-        numero: { type: integer, format: int64 }
-        estado: { $ref: '#/components/schemas/EstadoOperacion' }
+        numero: { type: integer, format: int64, nullable: true, description: 'null si la operación no existe, es de otra empresa o no se pudo leer' }
+        estado:
+          allOf: [{ $ref: '#/components/schemas/EstadoOperacion' }]
+          nullable: true
+          description: null en los mismos casos que numero
         codigoError:
           type: string
           nullable: true
@@ -1593,7 +1654,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | `FIRMA_DUPLICADA` | por operación | El usuario ya firmó la operación |
 | `OPERACION_NO_ENCONTRADA` | por operación | El ID no existe o no pertenece a la empresa activa |
 | `ESTADO_INVALIDO` | por operación / 409 | La operación no está en un estado que admita la acción |
-| `SERVICIO_NO_DISPONIBLE` | por operación | sim-firmas-poderes no responde; la operación no cambia de estado |
+| `SERVICIO_NO_DISPONIBLE` | por operación | sim-firmas-poderes o la base no responden, o se agotó el presupuesto de 2 s del lote; la operación no cambia de estado (si no se pudo leer, `numero` y `estado` van en null) |
 | `CORTE_HORARIO` | por operación | Liberación de una operación del día después de las 16:00 |
 | `SALDO_INSUFICIENTE` | por operación | El core rechaza por saldo |
 | `CUENTA_BLOQUEADA` | por operación | El core rechaza por bloqueo |
@@ -1611,7 +1672,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | HU-01 | Iniciar sesión con RUT y contraseña | Alta | 3 | ✅ Entrega 2 (PR #16) |
 | HU-02 | Seleccionar empresa y ver menú según funcionalidades | Alta | 3 | 🟡 Mínima en la entrega 2: menú perfilado; empresa activa = la primera, sin selector |
 | **HU-03** | **Registrar transferencia de alto valor** | Alta | 8 | ✅ Entrega 2 (PR #19): **funcionalidad de extremo a extremo** |
-| **HU-04** | **Firmar operaciones (individual o lote)** | Alta | 13 | Entrega final |
+| **HU-04** | **Firmar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final |
 | **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 | Entrega final |
 | HU-06 | Consultar operaciones y ver detalle con historial | Media | 5 | Entrega final |
 | HU-07 | Anular operación | Media | 3 | Entrega final |
@@ -1797,8 +1858,11 @@ Característica: Firma de operaciones
 ```
 
 **Notas**
-- La bandeja muestra las operaciones REGISTRADA y FIRMA_PARCIAL de la empresa activa, e indica si el usuario ya las firmó.
-- Cada operación del lote se procesa en su propia transacción, con bloqueo optimista. Si hay conflicto de concurrencia, se reintenta una vez.
+- La bandeja muestra las operaciones REGISTRADA y FIRMA_PARCIAL de la empresa activa que todavía se pueden firmar, sin filtrar por los poderes del usuario (los evalúa sim-firmas-poderes al firmar; confirmado por Marco en la revisión). Las que **ya firmó no aparecen** (decisión de Marco, spec HU-04), ni las vencidas o las de hoy desde las 16:00 (F3).
+- Cada operación del lote se procesa en su propia transacción, con bloqueo optimista (la versión va en el `UPDATE`). Si hay conflicto de concurrencia, se reintenta una vez releyendo las firmas; si vuelve a fallar → `ESTADO_INVALIDO`.
+- Si el simulador de poderes no responde, esa operación y las siguientes del lote responden `SERVICIO_NO_DISPONIBLE` sin volver a llamarlo (salvo las que ya fallan por una validación local).
+- El lote tiene un presupuesto de **2 s** (`tav.firma.presupuesto`), que se revisa antes de cada operación. Pasado ese plazo, las restantes responden `SERVICIO_NO_DISPONIBLE` sin tocar la base ni el simulador, para responder antes de que el BFF corte a los 10 s y no informar un error de algo que sí se firmó.
+- Una falla de la base en una operación solo rechaza esa operación (RN-14); el lote responde 200 igual. Si la falla ocurre al guardar la firma, no se registra `FIRMA_RECHAZADA` y se informa el estado releído.
 - Las firmas rechazadas se guardan en el historial como `FIRMA_RECHAZADA`, con el motivo.
 
 **Definition of Done:** algoritmo de evaluación cubierto al 100 % por tests unitarios con la tabla de casos anterior, test de contrato con sim-firmas-poderes, e2e de firma conjunta y revisión de código aprobada.
@@ -1904,7 +1968,7 @@ Característica: Liberación de operaciones
    - DTO `LoteFirmaRequest` con `operacionIds` (`@Size(min=1,max=10)`, sin duplicados).
    - Lee el contexto del JWT interno (`usuarioId`, `rut`, `empresaId`, `empresaRut`, `tipo`, `funcionalidades`).
 2. **Autorización:** `FIRMAR ∈ funcionalidades` y `tipo == APODERADO`. Si no se cumple, 403 `SIN_FUNCIONALIDAD`.
-3. **Caso de uso** `FirmarLoteUseCase` (`application`). Para cada ID, en **transacción propia** (`TransactionTemplate` con `REQUIRES_NEW`):
+3. **Caso de uso** `FirmarLoteUseCase` (`application`). Para cada ID, en **transacción propia** (`TransactionTemplate` con `REQUIRES_NEW`; **implementado** con un método de repositorio por transacción y la versión en el `UPDATE`, misma semántica: spec HU-04, decisión 7):
    1. Cargar la operación por `id` y `empresaId`. Si no existe → `OPERACION_NO_ENCONTRADA`.
    2. Validar que el estado sea REGISTRADA o FIRMA_PARCIAL. Si no → `ESTADO_INVALIDO`.
    3. Si el usuario ya firmó → `FIRMA_DUPLICADA`.
@@ -2005,7 +2069,7 @@ Característica: Liberación de operaciones
 
 **Descripción.** Crear con Flyway, en `ms-operaciones`, las tablas `operacion`, `firma` e `historial_estado` y la tabla de ShedLock, con todas las restricciones e índices de la sección 3. Añadir semillas para el perfil `local`.
 
-> **Avance (HU-03):** hechas `V2__operacion.sql` (con los índices) y `V3__historial_estado.sql`; la numeración empieza en V2 porque `V1__baseline.sql` ya existía. `firma`, `shedlock` y las semillas de operaciones se agregan con HU-04 y HU-05.
+> **Avance (HU-03):** hechas `V2__operacion.sql` (con los índices) y `V3__historial_estado.sql`; la numeración empieza en V2 porque `V1__baseline.sql` ya existía. HU-04 agregó `V4__firma.sql` y la semilla `V1000__semilla_operaciones.sql`; `shedlock` y las semillas de liberación se agregan con HU-05.
 
 **Alcance**
 1. `db/init/01-schemas.sh` (PostgreSQL, ya creado en TEC-01):

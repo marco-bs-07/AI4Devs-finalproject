@@ -49,6 +49,7 @@ export function crearApp(deps: Dependencias): Express {
         'req.headers.authorization',
         'res.headers["set-cookie"]',
         'req.body.password',
+        'req.body.codigoTotp',
       ],
     }),
   );
@@ -59,7 +60,7 @@ export function crearApp(deps: Dependencias): Express {
   app.use('/api/v1/auth', rutasAuth(deps.usuarios, deps.gestorSesion, deps.reloj));
   app.use('/api/v1/sesion', sesion, rutasSesion());
   app.use('/api/v1/catalogos', sesion, rutasCatalogos(deps.catalogos, deps.reloj));
-  app.use('/api/v1/operaciones', sesion, rutasOperaciones(deps.operaciones));
+  app.use('/api/v1/operaciones', sesion, rutasOperaciones(deps.operaciones, deps.usuarios));
   app.use('/api/v1/token-virtual', requiereSesionSinRenovar, rutasTokenVirtual(deps.usuarios));
   app.use('/api/v1/salud', rutasSalud(deps.servicios, deps.verificarServicio, sesion));
 

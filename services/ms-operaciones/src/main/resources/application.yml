@@ -49,7 +49,13 @@ tav:
     presupuesto: 3s
     # statement_timeout por sentencia, solo en la transacción del registro (SET LOCAL)
     timeout-sentencia: 1s
-  # Servicios que consulta el registro (HU-03). Timeouts: connect 1 s, read 2 s (readme §2.1).
+  firma:
+    # Se revisa antes de cada operación del lote y de cada reintento. Pasado el plazo, las restantes se rechazan con
+    # SERVICIO_NO_DISPONIBLE sin tocar la base ni el simulador. Peor caso: 2 s + una operación en curso (lectura 2 s
+    # con el pool agotado + simulador 3 s, conexión 1 s y lectura 2 s + guardado 2 s) = 9 s, menos que los 10 s del
+    # BFF (TIMEOUT_OPERACIONES_MS). Un lote sano de 10 tarda menos de 2 s (FirmaIT).
+    presupuesto: 2s
+  # Servicios que consultan el registro (HU-03) y la firma (HU-04). Timeouts: connect 1 s, read 2 s (readme §2.1).
   servicios:
     timeout-conexion: 1s
     timeout-lectura: 2s
@@ -59,6 +65,9 @@ tav:
       url: ${MS_BANCOS_URL:http://ms-bancos:8084}
     core:
       url: ${SIM_CORE_CUENTAS_URL:http://sim-core-cuentas:8086}
+    # Evaluación de la firma (HU-04)
+    poderes:
+      url: ${SIM_FIRMAS_PODERES_URL:http://sim-firmas-poderes:8085}
   seguridad:
     jwt-interno:
       # Secreto compartido con el BFF (ADR-0003). Sin él, el servicio no arranca.

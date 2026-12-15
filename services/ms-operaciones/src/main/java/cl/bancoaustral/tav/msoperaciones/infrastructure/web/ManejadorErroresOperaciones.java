@@ -3,6 +3,7 @@ package cl.bancoaustral.tav.msoperaciones.infrastructure.web;
 import cl.bancoaustral.tav.comun.errores.ErrorApi;
 import cl.bancoaustral.tav.comun.errores.ErrorCampo;
 import cl.bancoaustral.tav.comun.errores.Problemas;
+import cl.bancoaustral.tav.msoperaciones.application.LoteInvalidoException;
 import cl.bancoaustral.tav.msoperaciones.application.SinFuncionalidadException;
 import cl.bancoaustral.tav.msoperaciones.domain.ErrorDeCampo;
 import cl.bancoaustral.tav.msoperaciones.domain.ErrorNegocioException;
@@ -48,6 +49,13 @@ public class ManejadorErroresOperaciones {
     public ResponseEntity<ProblemDetail> sinFuncionalidad(SinFuncionalidadException ex) {
         return responder(new ErrorApi(HttpStatus.FORBIDDEN, "SIN_FUNCIONALIDAD", "Sin funcionalidad",
                 ex.getMessage()));
+    }
+
+    /** HU-04: lote vacío, de más de 10, con repetidas o mal formado. */
+    @ExceptionHandler(LoteInvalidoException.class)
+    public ResponseEntity<ProblemDetail> loteInvalido(LoteInvalidoException ex) {
+        return responder(new ErrorApi(HttpStatus.BAD_REQUEST, "LOTE_INVALIDO", "Lote inválido", ex.getMessage(),
+                List.of(new ErrorCampo("operacionIds", "LOTE_INVALIDO"))));
     }
 
     /** Una dependencia remota o la base de datos (sin conexión en el plazo del pool) no respondió. */

@@ -1,6 +1,11 @@
 import { crearApp } from '../src/app';
 import type { CatalogosClient, CuentaDeServicio } from '../src/clients/catalogosClient';
-import type { Operacion, OperacionesClient } from '../src/clients/operacionesClient';
+import type {
+  Operacion,
+  OperacionBandeja,
+  OperacionesClient,
+  RespuestaLoteFirma,
+} from '../src/clients/operacionesClient';
 import type { RegistroOperacion } from '../src/domain/registro';
 import type { VerificarServicio } from '../src/clients/saludClient';
 import type {
@@ -46,16 +51,20 @@ export function usuariosFalso(
     empresas?: Record<string, EmpresaDeUsuario[]>;
     fallo?: Error;
     totp?: CodigoTotp | Error;
+    /** Respuesta de validarTotp: un booleano o un error (por defecto, solo '123456' es válido). */
+    totpValido?: boolean | Error;
   } = {},
 ) {
   const llamadas: {
     autenticar: { rut: string; password: string }[];
     empresas: string[];
     totpActual: ContextoInterno[];
+    validarTotp: { contexto: ContextoInterno; codigo: string }[];
   } = {
     autenticar: [],
     empresas: [],
     totpActual: [],
+    validarTotp: [],
   };
   const usuarios = opciones.usuarios ?? { [ANA.rut]: ANA };
   const empresas = opciones.empresas ?? { [ANA.id]: [LOS_ROBLES_ANA] };
@@ -75,6 +84,12 @@ export function usuariosFalso(
       const totp = opciones.totp ?? { codigo: '081804', segundosRestantes: 17 };
       if (totp instanceof Error) throw totp;
       return totp;
+    },
+    async validarTotp(contexto, codigo) {
+      llamadas.validarTotp.push({ contexto, codigo });
+      const valido = opciones.totpValido ?? codigo === '123456';
+      if (valido instanceof Error) throw valido;
+      return valido;
     },
   };
   return { client, llamadas };
@@ -162,10 +177,28 @@ export function catalogosFalso(opciones: { fallo?: Error } = {}) {
   return { client, llamadas };
 }
 
+/** Una fila de la bandeja de firma como la devuelve ms-operaciones. */
+export const FILA_BANDEJA: OperacionBandeja = {
+  id: '0f000000-0000-4000-8000-000000000003',
+  numero: 1002,
+  cuentaCargo: '0011223344',
+  nombreBeneficiario: 'Servicios Andes SpA',
+  bancoAbonoNombre: 'Banco Cordillera',
+  monto: 120_000_000,
+  fechaCurse: '2026-12-15',
+  estado: 'REGISTRADA',
+};
+
 /** ms-operaciones falso: registra las llamadas y responde una operación registrada (o el fallo indicado). */
 export function operacionesFalso(opciones: { fallo?: Error } = {}) {
-  const llamadas: { registrar: { contexto: ContextoInterno; cuerpo: RegistroOperacion }[] } = {
+  const llamadas: {
+    registrar: { contexto: ContextoInterno; cuerpo: RegistroOperacion }[];
+    firmar: { contexto: ContextoInterno; operacionIds: string[] }[];
+    bandejaFirma: ContextoInterno[];
+  } = {
     registrar: [],
+    firmar: [],
+    bandejaFirma: [],
   };
   let numero = 1000;
   const client: OperacionesClient = {
@@ -183,6 +216,28 @@ export function operacionesFalso(opciones: { fallo?: Error } = {}) {
         creadoEn: '2026-12-14T12:00:00-03:00',
       };
       return operacion;
+    },
+    async firmar(contexto, operacionIds) {
+      llamadas.firmar.push({ contexto, operacionIds });
+      if (opciones.fallo) throw opciones.fallo;
+      const respuesta: RespuestaLoteFirma = {
+        resumen: { total: operacionIds.length, exitosas: operacionIds.length, rechazadas: 0 },
+        resultados: operacionIds.map((id, i) => ({
+          operacionId: id,
+          numero: 1000 + i,
+          resultado: 'FIRMA_PARCIAL',
+          estado: 'FIRMA_PARCIAL',
+          grupo: 'Directorio',
+          codigoError: null,
+          mensaje: null,
+        })),
+      };
+      return respuesta;
+    },
+    async bandejaFirma(contexto) {
+      llamadas.bandejaFirma.push(contexto);
+      if (opciones.fallo) throw opciones.fallo;
+      return [FILA_BANDEJA];
     },
   };
   return { client, llamadas };

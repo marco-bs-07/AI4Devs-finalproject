@@ -220,4 +220,78 @@ describe('usuariosClient', () => {
       srv?.closeAllConnections();
     });
   });
+
+  describe('validarTotp (HU-04)', () => {
+    const CONTEXTO = {
+      usuarioId: 'a-3',
+      rut: '15975346-8',
+      empresaId: 'e-1',
+      empresaRut: '76123456-0',
+      tipo: 'APODERADO',
+      funcionalidades: ['FIRMAR'],
+    };
+
+    it('hace POST /usuarios/{id}/totp/validar con el JWT del usuario y el código como texto', async () => {
+      let claims: jwt.JwtPayload | undefined;
+      let ruta: string | undefined;
+      let metodo: string | undefined;
+      let body: unknown;
+      const url = await servidor((req, cuerpo, res) => {
+        claims = verificar(req.headers.authorization);
+        ruta = req.url;
+        metodo = req.method;
+        body = JSON.parse(cuerpo);
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"valido":true}');
+      });
+
+      const valido = await crearUsuariosClient(url, firmador, 1000).validarTotp(CONTEXTO, '012345');
+
+      expect(valido).toBe(true);
+      expect(metodo).toBe('POST');
+      expect(ruta).toBe('/usuarios/a-3/totp/validar');
+      expect(body).toEqual({ codigo: '012345' });
+      expect(claims).toMatchObject({ sub: 'a-3', tipo: 'APODERADO' });
+    });
+
+    it('{valido: false} → false', async () => {
+      const url = await servidor((_r, _c, res) =>
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"valido":false}'),
+      );
+
+      expect(await crearUsuariosClient(url, firmador, 1000).validarTotp(CONTEXTO, '111111')).toBe(
+        false,
+      );
+    });
+
+    it.each([
+      ['200 sin valido', 200, '{}'],
+      ['200 con valido no booleano', 200, '{"valido":"true"}'],
+      ['200 no JSON', 200, 'ok'],
+      ['400', 400, '{"status":400,"codigo":"SOLICITUD_INVALIDA"}'],
+      ['403', 403, '{"status":403,"codigo":"ACCESO_DENEGADO"}'],
+      ['500', 500, ''],
+    ])('%s → 503 SERVICIO_NO_DISPONIBLE, sin el código en la causa', async (_n, status, cuerpo) => {
+      const url = await servidor((_r, _c, res) =>
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end(cuerpo),
+      );
+
+      const error = await crearUsuariosClient(url, firmador, 1000)
+        .validarTotp(CONTEXTO, '987654')
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ProblemaHttp);
+      expect((error as ProblemaHttp).problema.status).toBe(503);
+      expect((error as ProblemaHttp).causa).not.toContain('987654');
+    });
+
+    it('timeout → 503', async () => {
+      const url = await servidor(() => undefined);
+
+      const error = await crearUsuariosClient(url, firmador, 50)
+        .validarTotp(CONTEXTO, '123456')
+        .catch((e: unknown) => e);
+
+      expect((error as ProblemaHttp).problema.codigo).toBe('SERVICIO_NO_DISPONIBLE');
+    });
+  });
 });

@@ -49,7 +49,10 @@ public abstract class BaseOperacionesIT {
 
     public static final UUID ANA = UUID.fromString("a0000000-0000-4000-8000-000000000001");
     public static final UUID BRUNO = UUID.fromString("a0000000-0000-4000-8000-000000000002");
+    public static final UUID CARLA = UUID.fromString("a0000000-0000-4000-8000-000000000003");
+    public static final UUID DIEGO = UUID.fromString("a0000000-0000-4000-8000-000000000004");
     public static final UUID ELENA = UUID.fromString("a0000000-0000-4000-8000-000000000005");
+    public static final UUID FELIPE = UUID.fromString("a0000000-0000-4000-8000-000000000006");
     public static final UUID LOS_ROBLES = UUID.fromString("e0000000-0000-4000-8000-000000000001");
     public static final UUID PACIFICO = UUID.fromString("e0000000-0000-4000-8000-000000000002");
 
@@ -76,6 +79,7 @@ public abstract class BaseOperacionesIT {
         registro.add("tav.servicios.feriados.url", SERVICIOS::baseUrl);
         registro.add("tav.servicios.bancos.url", SERVICIOS::baseUrl);
         registro.add("tav.servicios.core.url", SERVICIOS::baseUrl);
+        registro.add("tav.servicios.poderes.url", SERVICIOS::baseUrl);
         // Timeout de lectura corto para que el IT de timeout no tarde (el valor real es 2 s)
         registro.add("tav.servicios.timeout-lectura", () -> "700ms");
     }
@@ -96,8 +100,9 @@ public abstract class BaseOperacionesIT {
     @Autowired protected Clock clock;
 
     @BeforeEach
-    void reiniciar() {
+    protected void reiniciar() {
         reloj.fijar(AHORA);
+        jdbc.update("delete from firma");
         jdbc.update("delete from historial_estado");
         jdbc.update("delete from operacion");
         SERVICIOS.resetAll();
@@ -139,6 +144,21 @@ public abstract class BaseOperacionesIT {
     protected static ContextoUsuario bruno() {
         return new ContextoUsuario(BRUNO, "13579246-2", LOS_ROBLES, "76123456-0", "APODERADO",
                 Set.of("FIRMAR", "CONSULTAR"));
+    }
+
+    protected static ContextoUsuario carla() {
+        return new ContextoUsuario(CARLA, "15975346-8", LOS_ROBLES, "76123456-0", "APODERADO",
+                Set.of("FIRMAR", "LIBERAR", "CONSULTAR"));
+    }
+
+    protected static ContextoUsuario diego() {
+        return new ContextoUsuario(DIEGO, "16482937-5", LOS_ROBLES, "76123456-0", "APODERADO",
+                Set.of("FIRMAR", "CONSULTAR"));
+    }
+
+    /** Apoderado con FIRMAR pero sin grupos de poderes en la cuenta 0011223344 (SIN_PODERES). */
+    protected static ContextoUsuario felipe() {
+        return new ContextoUsuario(FELIPE, "9876543-3", LOS_ROBLES, "76123456-0", "APODERADO", Set.of("FIRMAR"));
     }
 
     protected static ContextoUsuario elenaEnPacifico() {
@@ -195,6 +215,60 @@ public abstract class BaseOperacionesIT {
             cabeceras.set("X-Correlation-Id", correlationId);
         }
         return http.exchange("/operaciones", metodo, new HttpEntity<>(cuerpoJson, cabeceras), String.class);
+    }
+
+    /** Inserta una operación de la cuenta 0011223344 (o de Pacífico) directamente en la base. */
+    protected UUID operacion(UUID empresa, long monto, String estado, java.time.LocalDate fechaCurse) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                insert into operacion (id, empresa_id, rut_empresa, cuenta_cargo, rut_beneficiario, nombre_beneficiario,
+                  banco_abono_codigo, banco_abono_nombre, cuenta_abono, monto, fecha_curse, estado, usuario_registro_id,
+                  creado_en, actualizado_en)
+                values (?, ?, ?, ?, '76543210-3', 'Servicios Andes SpA', '102', 'Banco Cordillera', '987654321', ?, ?, ?,
+                  ?, now(), now())""", id, empresa, empresa.equals(PACIFICO) ? "77654321-7" : "76123456-0",
+                empresa.equals(PACIFICO) ? "0022334455" : "0011223344", monto, fechaCurse, estado, ANA);
+        return id;
+    }
+
+    protected UUID operacion(long monto) {
+        return operacion(LOS_ROBLES, monto, "REGISTRADA", java.time.LocalDate.of(2026, 12, 15));
+    }
+
+    /**
+     * sim-firmas-poderes (readme §2.2): respuesta para un firmante y unas firmas previas exactas (JSON de la lista).
+     * {@code grupo} null = rechazo.
+     */
+    protected void poderes(String rutFirmante, String previos, String resultado, String grupo) {
+        SERVICIOS.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/poderes/evaluar-firma"))
+                .withRequestBody(com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath("$.rutFirmante",
+                        com.github.tomakehurst.wiremock.client.WireMock.equalTo(rutFirmante)))
+                .withRequestBody(com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath("$.firmantesPrevios",
+                        com.github.tomakehurst.wiremock.client.WireMock.equalToJson(previos)))
+                .willReturn(okJson("{\"resultado\":\"%s\",\"grupo\":%s}".formatted(resultado,
+                        grupo == null ? "null" : "\"" + grupo + "\""))));
+    }
+
+    /** Llamadas recibidas por el simulador de poderes. */
+    protected int llamadasAPoderes() {
+        return SERVICIOS.findAll(com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(
+                urlEqualTo("/poderes/evaluar-firma"))).size();
+    }
+
+    protected ResponseEntity<String> firmarLote(String token, UUID... ids) {
+        var lista = new StringBuilder();
+        for (UUID id : ids) {
+            lista.append(lista.isEmpty() ? "" : ",").append('"').append(id).append('"');
+        }
+        return enviar(HttpMethod.POST, "/operaciones/firmas", "{\"operacionIds\":[" + lista + "]}", token);
+    }
+
+    protected ResponseEntity<String> enviar(HttpMethod metodo, String ruta, String cuerpoJson, String token) {
+        var cabeceras = new HttpHeaders();
+        cabeceras.setContentType(MediaType.APPLICATION_JSON);
+        if (token != null) {
+            cabeceras.setBearerAuth(token);
+        }
+        return http.exchange(ruta, metodo, new HttpEntity<>(cuerpoJson, cabeceras), String.class);
     }
 
     protected int operaciones() {

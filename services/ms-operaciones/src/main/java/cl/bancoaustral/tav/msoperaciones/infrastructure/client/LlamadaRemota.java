@@ -11,13 +11,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * GET a otro servicio propagando el JWT interno del usuario y el X-Correlation-Id de la petición en curso
+ * GET o POST a otro servicio propagando el JWT interno del usuario y el X-Correlation-Id de la petición en curso
  * (services/CLAUDE.md). Los timeouts, errores de conexión y respuestas ilegibles se traducen a
  * {@link ServicioNoDisponibleException}: el dominio no ve excepciones HTTP.
  */
@@ -39,9 +40,20 @@ public final class LlamadaRemota {
     }
 
     public <T> T get(String uri, Object[] variables, Function<Respuesta, T> interpretar) {
+        return llamar(() -> cliente.get().uri(uri, variables).headers(this::propagar), interpretar);
+    }
+
+    /** POST con cuerpo JSON (HU-04: sim-firmas-poderes). */
+    public <T> T post(String uri, Object cuerpo, Function<Respuesta, T> interpretar) {
+        return llamar(() -> cliente.post().uri(uri).contentType(MediaType.APPLICATION_JSON).body(cuerpo)
+                .headers(this::propagar), interpretar);
+    }
+
+    private <T> T llamar(java.util.function.Supplier<RestClient.RequestHeadersSpec<?>> peticion,
+            Function<Respuesta, T> interpretar) {
         Respuesta respuesta;
         try {
-            respuesta = cliente.get().uri(uri, variables).headers(this::propagar).exchange((req, res) -> {
+            respuesta = peticion.get().exchange((req, res) -> {
                 JsonNode cuerpo;
                 try {
                     cuerpo = json.readTree(res.getBody());

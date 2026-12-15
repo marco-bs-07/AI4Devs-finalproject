@@ -2,3 +2,5 @@
 spring:
   flyway:
     locations: classpath:db/migration,classpath:db/seed
+    # La semilla es V1000: las migraciones nuevas (V5, V6...) se aplican después sin romper un volumen ya poblado (ADR-0004)
+    out-of-order: true

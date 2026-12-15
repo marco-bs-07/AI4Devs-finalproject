@@ -3,10 +3,12 @@ package cl.bancoaustral.tav.msoperaciones.infrastructure.config;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.BancosPort;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.CalendarioPort;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.CuentasPort;
+import cl.bancoaustral.tav.msoperaciones.application.port.out.PoderesPort;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.client.BancosRestAdapter;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.client.CuentasRestAdapter;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.client.FeriadosRestAdapter;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.client.LlamadaRemota;
+import cl.bancoaustral.tav.msoperaciones.infrastructure.client.PoderesRestAdapter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,6 +45,11 @@ public class ClientesRestConfig {
     @Bean
     CuentasPort cuentasPort(@Value("${tav.servicios.core.url}") String url) {
         return new CuentasRestAdapter(llamada("sim-core-cuentas", url));
+    }
+
+    @Bean
+    PoderesPort poderesPort(@Value("${tav.servicios.poderes.url}") String url) {
+        return new PoderesRestAdapter(llamada("sim-firmas-poderes", url));
     }
 
     private LlamadaRemota llamada(String servicio, String url) {
