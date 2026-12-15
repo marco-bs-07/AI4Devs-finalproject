@@ -1,6 +1,6 @@
 import { problema, problemaReenviable, ProblemaHttp, type Problema } from '../domain/problema';
 import type { Funcionalidad, TipoUsuario } from '../domain/sesion';
-import type { FirmadorJwtInterno } from '../seguridad/jwtInterno';
+import type { ContextoInterno, FirmadorJwtInterno } from '../seguridad/jwtInterno';
 
 export interface UsuarioAutenticado {
   id: string;
@@ -16,12 +16,34 @@ export interface EmpresaDeUsuario {
   funcionalidades: Funcionalidad[];
 }
 
+/** Código vigente del token virtual (HU-10). `codigo` es texto: conserva los ceros a la izquierda. */
+export interface CodigoTotp {
+  codigo: string;
+  segundosRestantes: number;
+}
+
 /** Puerto hacia ms-usuarios (inyectable en los tests). */
 export interface UsuariosClient {
   /** null si las credenciales no son válidas (401 CREDENCIALES_INVALIDAS de ms-usuarios). */
   autenticar(rut: string, password: string): Promise<UsuarioAutenticado | null>;
   empresas(usuario: UsuarioAutenticado): Promise<EmpresaDeUsuario[]>;
+  /**
+   * Código vigente del propio usuario (solo con el perfil demo de ms-usuarios). Sin ese perfil →
+   * 404 TOKEN_VIRTUAL_NO_DISPONIBLE; cualquier otra falla → 503.
+   */
+  totpActual(contexto: ContextoInterno): Promise<CodigoTotp>;
 }
+
+const esCodigoTotp = (c: unknown): c is CodigoTotp => {
+  const v = c as CodigoTotp | null;
+  return (
+    typeof v?.codigo === 'string' &&
+    /^[0-9]{6}$/.test(v.codigo) &&
+    Number.isInteger(v.segundosRestantes) &&
+    v.segundosRestantes >= 1 &&
+    v.segundosRestantes <= 30
+  );
+};
 
 const noDisponible = (causa: string) =>
   new ProblemaHttp(
@@ -88,6 +110,33 @@ export function crearUsuariosClient(
       const r = await llamar(`/usuarios/${encodeURIComponent(usuario.id)}/empresas`, token);
       if (!r.ok) return fallar(r);
       return (await r.json()) as EmpresaDeUsuario[];
+    },
+
+    async totpActual(contexto) {
+      const r = await llamar(
+        `/usuarios/${encodeURIComponent(contexto.usuarioId)}/totp/actual`,
+        firmador.deUsuario(contexto),
+      );
+      const cuerpo = (await r.json().catch(() => null)) as unknown;
+      if (r.ok && esCodigoTotp(cuerpo)) {
+        return { codigo: cuerpo.codigo, segundosRestantes: cuerpo.segundosRestantes };
+      }
+      const codigo = (cuerpo as Problema | null)?.codigo;
+      // Solo el 404 del manejador común (ruta inexistente sin el perfil demo) significa "no disponible"
+      if (r.status === 404 && codigo === 'RECURSO_NO_ENCONTRADO') {
+        throw new ProblemaHttp(
+          problema(
+            404,
+            'TOKEN_VIRTUAL_NO_DISPONIBLE',
+            'Token virtual no disponible',
+            'El token virtual no está disponible en esta instalación',
+          ),
+        );
+      }
+      // Nunca se registra el cuerpo: si fuera un 200 malformado podría llevar el código
+      throw noDisponible(
+        `totp/actual HTTP ${r.status} ${r.ok ? 'cuerpo inválido' : (codigo ?? '')}`.trim(),
+      );
     },
   };
 }

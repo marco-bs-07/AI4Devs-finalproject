@@ -31,6 +31,18 @@ export const requiereSesion =
     next();
   };
 
+/**
+ * Exige sesión como requiereSesion, pero sin renovarla (decisión 3 de HU-10): una pestaña que consulta sola
+ * (el token virtual cada 30 s) no mantiene viva la sesión; caduca a los 15 min sin otra actividad.
+ */
+export const requiereSesionSinRenovar: RequestHandler = (_req, res, next) => {
+  if (!res.locals.sesion) {
+    next(new ProblemaHttp(problema(401, 'NO_AUTENTICADO', 'No autenticado', 'Inicie sesión')));
+    return;
+  }
+  next();
+};
+
 /** RN-07: la funcionalidad debe estar asignada en la empresa activa (403 SIN_FUNCIONALIDAD). */
 export const autorizar =
   (funcionalidad: Funcionalidad): RequestHandler =>
