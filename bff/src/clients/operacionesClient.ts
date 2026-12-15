@@ -48,12 +48,58 @@ export interface RespuestaLoteFirma {
   resultados: ResultadoFirma[];
 }
 
+/** Resultado de una operación del lote de liberación (readme §4, LoteLiberacionResponse; spec HU-05). */
+export interface ResultadoLiberacion {
+  operacionId: string;
+  numero: number | null;
+  resultado: 'LIBERADA' | 'RECHAZADA';
+  estado: string | null;
+  estadoCargo: string | null;
+  fechaCurse: string | null;
+  codigoError: string | null;
+  mensaje: string | null;
+}
+
+export interface RespuestaLoteLiberacion {
+  resumen: { total: number; exitosas: number; rechazadas: number };
+  resultados: ResultadoLiberacion[];
+}
+
+/** Saldo de una cuenta de la empresa activa en el encabezado de la bandeja (spec HU-05, decisión 2). */
+export interface SaldoCuenta {
+  cuenta: string;
+  saldo: number;
+  bloqueada: boolean;
+}
+
+/** Fila de la bandeja de liberación: `liberableAhora` es false para las de hoy desde las 16:00. */
+export interface OperacionLiberable {
+  id: string;
+  numero: number;
+  cuentaCargo: string;
+  nombreBeneficiario: string;
+  bancoAbonoNombre: string;
+  monto: number;
+  fechaCurse: string;
+  liberableAhora: boolean;
+}
+
+/** Bandeja de liberación (spec HU-05): `saldos` es null si el core no respondió. */
+export interface BandejaLiberacion {
+  corteHorario: boolean;
+  saldos: SaldoCuenta[] | null;
+  operaciones: OperacionLiberable[];
+}
+
 /** Puerto hacia ms-operaciones (inyectable en los tests). */
 export interface OperacionesClient {
   registrar(contexto: ContextoInterno, cuerpo: RegistroOperacion): Promise<Operacion>;
   /** HU-04: el TOTP ya se validó en el BFF; aquí solo viajan los IDs. */
   firmar(contexto: ContextoInterno, operacionIds: string[]): Promise<RespuestaLoteFirma>;
   bandejaFirma(contexto: ContextoInterno): Promise<OperacionBandeja[]>;
+  /** HU-05: sin TOTP (RN-15). Usa su propio timeout, más largo: el servicio llama al core por cada operación. */
+  liberar(contexto: ContextoInterno, operacionIds: string[]): Promise<RespuestaLoteLiberacion>;
+  bandejaLiberacion(contexto: ContextoInterno): Promise<BandejaLiberacion>;
 }
 
 const CAMPOS: (keyof Operacion)[] = [
@@ -96,6 +142,32 @@ const CAMPOS_RESULTADO: (keyof ResultadoFirma)[] = [
 
 const RESULTADOS = new Set(['FIRMA_COMPLETA', 'FIRMA_PARCIAL', 'RECHAZADA']);
 
+const CAMPOS_RESULTADO_LIBERACION: (keyof ResultadoLiberacion)[] = [
+  'operacionId',
+  'numero',
+  'resultado',
+  'estado',
+  'estadoCargo',
+  'fechaCurse',
+  'codigoError',
+  'mensaje',
+];
+
+const RESULTADOS_LIBERACION = new Set(['LIBERADA', 'RECHAZADA']);
+
+const CAMPOS_LIBERABLE: (keyof OperacionLiberable)[] = [
+  'id',
+  'numero',
+  'cuentaCargo',
+  'nombreBeneficiario',
+  'bancoAbonoNombre',
+  'monto',
+  'fechaCurse',
+  'liberableAhora',
+];
+
+const CAMPOS_SALDO: (keyof SaldoCuenta)[] = ['cuenta', 'saldo', 'bloqueada'];
+
 const solo = <T>(datos: Record<string, unknown>, campos: (keyof T)[]): T =>
   Object.fromEntries(campos.map((c) => [c, datos[c as string] ?? null])) as T;
 
@@ -116,19 +188,22 @@ const noDisponible = (causa: string) =>
 /**
  * Llama con el JWT interno de usuario y el correlation-id (registro, HU-03; firma y bandeja, HU-04). Reenvía 400, 403 y 422 (RFC 7807, sin campos
  * internos). Un 401 del servicio es una falla de configuración: 503, para no mandar al usuario al login. El
- * timeout es mayor que el de los catálogos: ms-operaciones consulta en secuencia a tres servicios (spec HU-03).
+ * timeout es mayor que el de los catálogos: ms-operaciones consulta en secuencia a tres servicios (spec HU-03). La
+ * liberación tiene el suyo (`timeoutLiberacionMs`, 20 s): el servicio corta el lote a los 8 s, pero la operación en
+ * curso puede sumar el cargo y la reversa en el core (spec HU-05, T1).
  */
 export function crearOperacionesClient(
   url: string,
   firmador: FirmadorJwtInterno,
   timeoutMs: number,
   correlationId: () => string | undefined = () => undefined,
+  timeoutLiberacionMs: number = timeoutMs,
 ): OperacionesClient {
   /** Llama a ms-operaciones; devuelve el estado y el cuerpo JSON (null si no lo hay). */
   const llamar = async (
     contexto: ContextoInterno,
     ruta: string,
-    init: { method: string; body?: unknown },
+    init: { method: string; body?: unknown; timeoutMs?: number },
   ): Promise<{ status: number; datos: unknown }> => {
     const cid = correlationId();
     let r: Response;
@@ -142,12 +217,38 @@ export function crearOperacionesClient(
           ...(cid ? { 'X-Correlation-Id': cid } : {}),
         },
         ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(init.timeoutMs ?? timeoutMs),
       });
     } catch (e) {
       throw noDisponible(`sin respuesta (${(e as Error).name})`);
     }
     return { status: r.status, datos: (await r.json().catch(() => null)) as unknown };
+  };
+
+  /** Valida el resumen y los resultados de un lote (firma o liberación) y deja solo los campos del contrato. */
+  const lote = <R>(datos: unknown, resultadosValidos: Set<string>, campos: (keyof R)[]) => {
+    const resumen = esObjeto(datos) ? datos.resumen : null;
+    const resultados = esObjeto(datos) ? datos.resultados : null;
+    if (
+      !esObjeto(resumen) ||
+      !Array.isArray(resultados) ||
+      !resultados.every(
+        (r) =>
+          esObjeto(r) &&
+          typeof r.operacionId === 'string' &&
+          resultadosValidos.has(r.resultado as string),
+      )
+    ) {
+      throw noDisponible('HTTP 200 con un cuerpo fuera del contrato');
+    }
+    return {
+      resumen: {
+        total: Number(resumen.total),
+        exitosas: Number(resumen.exitosas),
+        rechazadas: Number(resumen.rechazadas),
+      },
+      resultados: (resultados as Record<string, unknown>[]).map((r) => solo<R>(r, campos)),
+    };
   };
 
   /** Reenvía los 400, 403 y 422 con código (sin campos internos); todo lo demás es 503. */
@@ -179,32 +280,7 @@ export function crearOperacionesClient(
         method: 'POST',
         body: { operacionIds },
       });
-      if (status === 200) {
-        const resumen = esObjeto(datos) ? datos.resumen : null;
-        const resultados = esObjeto(datos) ? datos.resultados : null;
-        if (
-          !esObjeto(resumen) ||
-          !Array.isArray(resultados) ||
-          !resultados.every(
-            (r) =>
-              esObjeto(r) &&
-              typeof r.operacionId === 'string' &&
-              RESULTADOS.has(r.resultado as string),
-          )
-        ) {
-          throw noDisponible('HTTP 200 con un cuerpo fuera del contrato');
-        }
-        return {
-          resumen: {
-            total: Number(resumen.total),
-            exitosas: Number(resumen.exitosas),
-            rechazadas: Number(resumen.rechazadas),
-          },
-          resultados: (resultados as Record<string, unknown>[]).map((r) =>
-            solo<ResultadoFirma>(r, CAMPOS_RESULTADO),
-          ),
-        };
-      }
+      if (status === 200) return lote<ResultadoFirma>(datos, RESULTADOS, CAMPOS_RESULTADO);
       return fallar(status, datos);
     },
 
@@ -219,6 +295,62 @@ export function crearOperacionesClient(
         return (datos as Record<string, unknown>[]).map((o) =>
           solo<OperacionBandeja>(o, CAMPOS_BANDEJA),
         );
+      }
+      return fallar(status, datos);
+    },
+
+    async liberar(contexto, operacionIds) {
+      const { status, datos } = await llamar(contexto, '/operaciones/liberaciones', {
+        method: 'POST',
+        body: { operacionIds },
+        timeoutMs: timeoutLiberacionMs,
+      });
+      if (status === 200) {
+        return lote<ResultadoLiberacion>(datos, RESULTADOS_LIBERACION, CAMPOS_RESULTADO_LIBERACION);
+      }
+      return fallar(status, datos);
+    },
+
+    async bandejaLiberacion(contexto) {
+      const { status, datos } = await llamar(contexto, '/operaciones/bandeja-liberacion', {
+        method: 'GET',
+      });
+      if (status === 200) {
+        const operaciones = esObjeto(datos) ? datos.operaciones : null;
+        const saldos = esObjeto(datos) ? datos.saldos : undefined;
+        if (
+          !esObjeto(datos) ||
+          typeof datos.corteHorario !== 'boolean' ||
+          !Array.isArray(operaciones) ||
+          !operaciones.every(
+            (o) => esObjeto(o) && typeof o.id === 'string' && typeof o.liberableAhora === 'boolean',
+          ) ||
+          !(
+            saldos === null ||
+            (Array.isArray(saldos) &&
+              saldos.every(
+                (s) =>
+                  esObjeto(s) &&
+                  typeof s.cuenta === 'string' &&
+                  typeof s.saldo === 'number' &&
+                  typeof s.bloqueada === 'boolean',
+              ))
+          )
+        ) {
+          throw noDisponible('HTTP 200 con un cuerpo fuera del contrato');
+        }
+        return {
+          corteHorario: datos.corteHorario,
+          saldos:
+            saldos === null
+              ? null
+              : (saldos as Record<string, unknown>[]).map((s) =>
+                  solo<SaldoCuenta>(s, CAMPOS_SALDO),
+                ),
+          operaciones: (operaciones as Record<string, unknown>[]).map((o) =>
+            solo<OperacionLiberable>(o, CAMPOS_LIBERABLE),
+          ),
+        };
       }
       return fallar(status, datos);
     },

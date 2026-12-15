@@ -5,6 +5,8 @@ import type {
   OperacionBandeja,
   OperacionesClient,
   RespuestaLoteFirma,
+  BandejaLiberacion,
+  RespuestaLoteLiberacion,
 } from '../src/clients/operacionesClient';
 import type { RegistroOperacion } from '../src/domain/registro';
 import type { VerificarServicio } from '../src/clients/saludClient';
@@ -189,16 +191,41 @@ export const FILA_BANDEJA: OperacionBandeja = {
   estado: 'REGISTRADA',
 };
 
+/** Bandeja de liberación de ms-operaciones (spec HU-05): una de hoy liberable y los saldos de Los Robles. */
+export const BANDEJA_LIBERACION: BandejaLiberacion = {
+  corteHorario: false,
+  saldos: [
+    { cuenta: '0011223344', saldo: 2_000_000_000, bloqueada: false },
+    { cuenta: '0011223346', saldo: 500_000_000, bloqueada: true },
+  ],
+  operaciones: [
+    {
+      id: '0e000000-0000-4000-8000-000000000001',
+      numero: 1010,
+      cuentaCargo: '0011223344',
+      nombreBeneficiario: 'Transportes Biobío SpA',
+      bancoAbonoNombre: 'Banco Valle Central',
+      monto: 30_000_000,
+      fechaCurse: '2026-12-14',
+      liberableAhora: true,
+    },
+  ],
+};
+
 /** ms-operaciones falso: registra las llamadas y responde una operación registrada (o el fallo indicado). */
 export function operacionesFalso(opciones: { fallo?: Error } = {}) {
   const llamadas: {
     registrar: { contexto: ContextoInterno; cuerpo: RegistroOperacion }[];
     firmar: { contexto: ContextoInterno; operacionIds: string[] }[];
     bandejaFirma: ContextoInterno[];
+    liberar: { contexto: ContextoInterno; operacionIds: string[] }[];
+    bandejaLiberacion: ContextoInterno[];
   } = {
     registrar: [],
     firmar: [],
     bandejaFirma: [],
+    liberar: [],
+    bandejaLiberacion: [],
   };
   let numero = 1000;
   const client: OperacionesClient = {
@@ -238,6 +265,29 @@ export function operacionesFalso(opciones: { fallo?: Error } = {}) {
       llamadas.bandejaFirma.push(contexto);
       if (opciones.fallo) throw opciones.fallo;
       return [FILA_BANDEJA];
+    },
+    async liberar(contexto, operacionIds) {
+      llamadas.liberar.push({ contexto, operacionIds });
+      if (opciones.fallo) throw opciones.fallo;
+      const respuesta: RespuestaLoteLiberacion = {
+        resumen: { total: operacionIds.length, exitosas: operacionIds.length, rechazadas: 0 },
+        resultados: operacionIds.map((id, i) => ({
+          operacionId: id,
+          numero: 1010 + i,
+          resultado: 'LIBERADA',
+          estado: 'LIBERADA',
+          estadoCargo: 'APLICADO',
+          fechaCurse: '2026-12-14',
+          codigoError: null,
+          mensaje: null,
+        })),
+      };
+      return respuesta;
+    },
+    async bandejaLiberacion(contexto) {
+      llamadas.bandejaLiberacion.push(contexto);
+      if (opciones.fallo) throw opciones.fallo;
+      return BANDEJA_LIBERACION;
     },
   };
   return { client, llamadas };

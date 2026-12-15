@@ -32,22 +32,34 @@ export interface LoteFirma {
 export type ResultadoValidacionLote =
   { ok: true; datos: LoteFirma } | { ok: false; problema: Problema };
 
-export function validarLoteFirma(cuerpo: unknown): ResultadoValidacionLote {
-  const objeto = (
-    typeof cuerpo === 'object' && cuerpo !== null && !Array.isArray(cuerpo) ? cuerpo : {}
-  ) as Record<string, unknown>;
+/** El cuerpo como objeto (un cuerpo que no es objeto se trata como vacío). */
+export const comoObjeto = (cuerpo: unknown): Record<string, unknown> =>
+  (typeof cuerpo === 'object' && cuerpo !== null && !Array.isArray(cuerpo) ? cuerpo : {}) as Record<
+    string,
+    unknown
+  >;
+
+/** IDs de un lote de firma o de liberación: 1 a 10 UUID distintos (sin distinguir mayúsculas), o null. */
+export function operacionIdsDe(objeto: Record<string, unknown>): string[] | null {
   const lote = LoteSchema.safeParse(objeto.operacionIds);
-  if (!lote.success) {
-    return {
-      ok: false,
-      problema: problema(
-        400,
-        'LOTE_INVALIDO',
-        'Lote inválido',
-        `Seleccione entre 1 y ${MAXIMO_LOTE} operaciones distintas`,
-        [{ campo: 'operacionIds', codigo: 'LOTE_INVALIDO' }],
-      ),
-    };
+  return lote.success ? lote.data : null;
+}
+
+/** 400 LOTE_INVALIDO, común a la firma (HU-04) y la liberación (HU-05). */
+export const problemaLoteInvalido = (): Problema =>
+  problema(
+    400,
+    'LOTE_INVALIDO',
+    'Lote inválido',
+    `Seleccione entre 1 y ${MAXIMO_LOTE} operaciones distintas`,
+    [{ campo: 'operacionIds', codigo: 'LOTE_INVALIDO' }],
+  );
+
+export function validarLoteFirma(cuerpo: unknown): ResultadoValidacionLote {
+  const objeto = comoObjeto(cuerpo);
+  const operacionIds = operacionIdsDe(objeto);
+  if (!operacionIds) {
+    return { ok: false, problema: problemaLoteInvalido() };
   }
   const totp = TotpSchema.safeParse(objeto.codigoTotp);
   if (!totp.success) {
@@ -62,5 +74,5 @@ export function validarLoteFirma(cuerpo: unknown): ResultadoValidacionLote {
       ),
     };
   }
-  return { ok: true, datos: { operacionIds: lote.data, codigoTotp: totp.data } };
+  return { ok: true, datos: { operacionIds, codigoTotp: totp.data } };
 }

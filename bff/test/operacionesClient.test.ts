@@ -288,3 +288,200 @@ describe('operacionesClient · firma y bandeja (spec HU-04, T13)', () => {
     expect((error as ProblemaHttp).problema.status).toBe(503);
   });
 });
+
+describe('operacionesClient: liberación (spec HU-05, T15)', () => {
+  const ID = '0e000000-0000-4000-8000-000000000001';
+  const CTX_LIBERAR = { ...CTX, tipo: 'DELEGADO', funcionalidades: ['LIBERAR'] };
+  const RESULTADO = {
+    operacionId: ID,
+    numero: 1010,
+    resultado: 'RECHAZADA',
+    estado: 'RECHAZADA',
+    estadoCargo: 'RECHAZADO',
+    fechaCurse: '2026-12-14',
+    codigoError: 'SALDO_INSUFICIENTE',
+    mensaje: 'Saldo insuficiente en la cuenta cargo',
+  };
+  const BANDEJA = {
+    corteHorario: true,
+    saldos: [{ cuenta: '0011223344', saldo: 2_000_000_000, bloqueada: false }],
+    operaciones: [
+      {
+        id: ID,
+        numero: 1010,
+        cuentaCargo: '0011223344',
+        nombreBeneficiario: 'Transportes Biobío SpA',
+        bancoAbonoNombre: 'Banco Valle Central',
+        monto: 30_000_000,
+        fechaCurse: '2026-12-14',
+        liberableAhora: false,
+      },
+    ],
+  };
+
+  const cerrar = () => new Promise<void>((r) => srv!.close(() => r()));
+
+  it('liberar hace POST /operaciones/liberaciones solo con los IDs y devuelve solo los campos del contrato', async () => {
+    let ruta: string | undefined;
+    let body = '';
+    let claims: jwt.JwtPayload | undefined;
+    let cid: string | undefined;
+    const url = await servidor((req, res) => {
+      ruta = `${req.method} ${req.url}`;
+      cid = req.headers['x-correlation-id'] as string;
+      claims = jwt.decode(req.headers.authorization!.replace('Bearer ', '')) as jwt.JwtPayload;
+      req.on('data', (c) => (body += c));
+      req.on('end', () =>
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            resumen: { total: 1, exitosas: 0, rechazadas: 1, extra: 1 },
+            resultados: [{ ...RESULTADO, empresaId: 'e-1', version: 3 }],
+          }),
+        ),
+      );
+    });
+
+    const r = await crearOperacionesClient(url, firmador, 1000, () => 'cid-9').liberar(
+      CTX_LIBERAR,
+      [ID],
+    );
+
+    expect(ruta).toBe('POST /operaciones/liberaciones');
+    expect(JSON.parse(body)).toEqual({ operacionIds: [ID] });
+    expect(cid).toBe('cid-9');
+    expect(claims).toMatchObject({ sub: 'a-1', tipo: 'DELEGADO', funcionalidades: ['LIBERAR'] });
+    expect(r).toEqual({
+      resumen: { total: 1, exitosas: 0, rechazadas: 1 },
+      resultados: [RESULTADO],
+    });
+  });
+
+  it('liberar usa su propio timeout, más largo que el del resto de ms-operaciones', async () => {
+    // Responde a los 150 ms: el timeout general (50 ms) cortaría, el de la liberación (1 s) no
+    const url = await servidor((_req, res) => {
+      setTimeout(
+        () =>
+          res
+            .writeHead(200, { 'Content-Type': 'application/json' })
+            .end(
+              JSON.stringify({ resumen: { total: 1, exitosas: 1, rechazadas: 0 }, resultados: [] }),
+            ),
+        150,
+      );
+    });
+    const cliente = crearOperacionesClient(url, firmador, 50, () => undefined, 1000);
+
+    await expect(cliente.liberar(CTX_LIBERAR, [ID])).resolves.toMatchObject({
+      resumen: { total: 1 },
+    });
+    const error = await cliente.bandejaLiberacion(CTX_LIBERAR).catch((e: unknown) => e);
+    expect((error as ProblemaHttp).problema.status).toBe(503);
+
+    const corto = await crearOperacionesClient(url, firmador, 1000, () => undefined, 50)
+      .liberar(CTX_LIBERAR, [ID])
+      .catch((e: unknown) => e);
+    expect((corto as ProblemaHttp).problema.codigo).toBe('SERVICIO_NO_DISPONIBLE');
+  });
+
+  it.each([
+    ['500', 500, '{}'],
+    ['401 del servicio', 401, '{"codigo":"TOKEN_INTERNO_INVALIDO"}'],
+    ['200 sin resultados', 200, '{"resumen":{}}'],
+    [
+      '200 con un resultado de firma',
+      200,
+      JSON.stringify({
+        resumen: {},
+        resultados: [{ operacionId: 'x', resultado: 'FIRMA_COMPLETA' }],
+      }),
+    ],
+    ['200 no JSON', 200, 'no'],
+  ])('liberar: %s → 503', async (_n, status, cuerpo) => {
+    const url = await servidor((_req, res) =>
+      res.writeHead(status, { 'Content-Type': 'application/json' }).end(cuerpo),
+    );
+
+    const error = await crearOperacionesClient(url, firmador, 1000)
+      .liberar(CTX_LIBERAR, [ID])
+      .catch((e: unknown) => e);
+
+    expect((error as ProblemaHttp).problema.codigo).toBe('SERVICIO_NO_DISPONIBLE');
+  });
+
+  it('liberar reenvía 400 LOTE_INVALIDO y 403 SIN_FUNCIONALIDAD sin campos internos', async () => {
+    for (const [status, codigo] of [
+      [400, 'LOTE_INVALIDO'],
+      [403, 'SIN_FUNCIONALIDAD'],
+    ] as const) {
+      const url = await servidor((_req, res) =>
+        res
+          .writeHead(status, { 'Content-Type': 'application/problem+json' })
+          .end(
+            JSON.stringify({ status, codigo, title: 't', instance: '/operaciones/liberaciones' }),
+          ),
+      );
+      const error = await crearOperacionesClient(url, firmador, 1000)
+        .liberar(CTX_LIBERAR, [ID])
+        .catch((e: unknown) => e);
+      expect((error as ProblemaHttp).problema).toMatchObject({ status, codigo });
+      expect((error as ProblemaHttp).problema).not.toHaveProperty('instance');
+      await cerrar();
+      srv = undefined;
+    }
+  });
+
+  it('bandejaLiberacion hace GET /operaciones/bandeja-liberacion y devuelve solo los campos del contrato', async () => {
+    let ruta: string | undefined;
+    const url = await servidor((req, res) => {
+      ruta = `${req.method} ${req.url}`;
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+        JSON.stringify({
+          ...BANDEJA,
+          interno: 'x',
+          saldos: [{ ...BANDEJA.saldos[0], moneda: 'CLP' }],
+          operaciones: [{ ...BANDEJA.operaciones[0], empresaId: 'e-1', version: 1 }],
+        }),
+      );
+    });
+
+    const r = await crearOperacionesClient(url, firmador, 1000).bandejaLiberacion(CTX_LIBERAR);
+
+    expect(ruta).toBe('GET /operaciones/bandeja-liberacion');
+    expect(r).toEqual(BANDEJA);
+  });
+
+  it('bandejaLiberacion con saldos null (core caído) los deja en null', async () => {
+    const url = await servidor((_req, res) =>
+      res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ ...BANDEJA, saldos: null })),
+    );
+
+    const r = await crearOperacionesClient(url, firmador, 1000).bandejaLiberacion(CTX_LIBERAR);
+
+    expect(r.saldos).toBeNull();
+    expect(r.operaciones).toHaveLength(1);
+  });
+
+  it.each([
+    ['una lista', '[]'],
+    ['sin corteHorario', JSON.stringify({ ...BANDEJA, corteHorario: undefined })],
+    ['sin saldos', JSON.stringify({ ...BANDEJA, saldos: undefined })],
+    [
+      'saldo no numérico',
+      JSON.stringify({ ...BANDEJA, saldos: [{ cuenta: '1', saldo: '1', bloqueada: false }] }),
+    ],
+    ['fila sin liberableAhora', JSON.stringify({ ...BANDEJA, operaciones: [{ id: ID }] })],
+    ['operaciones no lista', JSON.stringify({ ...BANDEJA, operaciones: {} })],
+  ])('bandejaLiberacion: %s → 503', async (_n, cuerpo) => {
+    const url = await servidor((_req, res) =>
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(cuerpo),
+    );
+
+    const error = await crearOperacionesClient(url, firmador, 1000)
+      .bandejaLiberacion(CTX_LIBERAR)
+      .catch((e: unknown) => e);
+
+    expect((error as ProblemaHttp).problema.status).toBe(503);
+  });
+});
