@@ -45,6 +45,8 @@ describe('catalogosClient (T15, T18)', () => {
       claims = jwt.verify(req.headers.authorization!.replace('Bearer ', ''), SECRETO_INTERNO, {
         audience: 'tav-servicios',
         issuer: 'tav-bff',
+        // Se verifica con el mismo reloj fijo que firmó; con la hora real el token "caduca" con el calendario.
+        clockTimestamp: Math.floor(reloj().getTime() / 1000),
       }) as jwt.JwtPayload;
       ruta = req.url;
       cid = req.headers['x-correlation-id'] as string;
