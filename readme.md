@@ -416,7 +416,7 @@ ms-operaciones carga con `local`/`demo` 4 operaciones de Inversiones Los Robles 
 
 | Monto | Estado | Para probar |
 |---|---|---|
-| $10.000.000 | REGISTRADA | Bruno completa con "Gerencia General"; Elena excede su límite |
+| $10.000.000 | REGISTRADA | Bruno completa con "Gerencia General". El límite de Elena (E3, `MONTO_EXCEDIDO`) solo se prueba en los tests del servicio: en el portal su empresa activa es Comercial Pacífico, donde es delegada, hasta que exista el selector de empresa (HU-02 completa) |
 | $40.000.000 | FIRMA_PARCIAL (firmó Diego) | Carla completa "Directorio" o Bruno con "Gerencia General" |
 | $120.000.000 | REGISTRADA | Firma conjunta de Carla y Diego |
 | $800.000.000 | REGISTRADA | Monto excedido para todos |
@@ -1350,6 +1350,26 @@ paths:
                 codigo: TOTP_INVALIDO
         '403': { $ref: '#/components/responses/SinFuncionalidad' }
 
+  /operaciones/bandeja-firma:
+    get:
+      summary: Bandeja de firma de la empresa activa
+      description: >-
+        Misma autorización que la firma (FIRMAR y APODERADO en la empresa activa). Devuelve las operaciones
+        REGISTRADA y FIRMA_PARCIAL de la empresa que todavía se pueden firmar (fecha de curse no vencida y, si es
+        hoy, antes de las 16:00) y que el usuario aún no firmó, ordenadas por fecha de curse y número. No filtra por
+        los poderes del usuario: eso lo evalúa sim-firmas-poderes al firmar.
+      operationId: bandejaFirma
+      responses:
+        '200':
+          description: Operaciones firmables (puede ser una lista vacía)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OperacionBandeja' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinFuncionalidad' }
+
   /operaciones/liberaciones:
     post:
       summary: Liberar un lote de 1 a 10 operaciones firmadas
@@ -1459,6 +1479,17 @@ components:
         estado: { $ref: '#/components/schemas/EstadoOperacion' }
         estadoCargo: { type: string, enum: [SIN_CARGO, PENDIENTE, EN_PROCESO, APLICADO, RECHAZADO, REVERSADO] }
         creadoEn: { type: string, format: date-time }
+    OperacionBandeja:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        numero: { type: integer, format: int64 }
+        cuentaCargo: { type: string, description: Cuenta de la propia empresa; el portal la muestra enmascarada }
+        nombreBeneficiario: { type: string }
+        bancoAbonoNombre: { type: string }
+        monto: { type: integer, format: int64 }
+        fechaCurse: { type: string, format: date }
+        estado: { type: string, enum: [REGISTRADA, FIRMA_PARCIAL] }
     EstadoOperacion:
       type: string
       enum: [REGISTRADA, FIRMA_PARCIAL, FIRMADA, LIBERADA, RECHAZADA, ANULADA, CADUCADA]
