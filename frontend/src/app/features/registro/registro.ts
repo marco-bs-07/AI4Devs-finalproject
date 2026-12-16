@@ -25,11 +25,13 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router } from '@angular/router';
 import { catchError, map, of, startWith } from 'rxjs';
 import {
   AdaptadorFechaChile,
   FORMATOS_FECHA_CHILE,
 } from '../../shared/fechas/adaptador-fecha-chile';
+import { SesionService } from '../../core/auth/sesion.service';
 import { aIso, desdeIso } from '../../shared/fechas/fecha-iso';
 import { MontoInput } from '../../shared/monto/monto-input';
 import { CuentaPipe } from '../../shared/pipes/cuenta.pipe';
@@ -103,6 +105,8 @@ type Campo = (typeof CAMPOS)[number];
 export class Registro {
   private readonly servicio = inject(RegistroService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly sesion = inject(SesionService);
+  private readonly router = inject(Router);
   private readonly formulario = viewChild.required(FormGroupDirective);
 
   protected readonly catalogos = toSignal(
@@ -188,9 +192,16 @@ export class Registro {
       next: (operacion) => {
         this.enviando.set(false);
         this.formulario().resetForm();
-        this.snackBar.open(`Operación N° ${operacion.numero} registrada`, 'Cerrar', {
-          duration: 6000,
-        });
+        // HU-06: con CONSULTAR, el aviso lleva al detalle de la operación creada
+        const puedeConsultar = this.sesion.tieneFuncionalidad('CONSULTAR');
+        const aviso = this.snackBar.open(
+          `Operación N° ${operacion.numero} registrada`,
+          puedeConsultar ? 'Ver detalle' : 'Cerrar',
+          { duration: 6000 },
+        );
+        if (puedeConsultar) {
+          aviso.onAction().subscribe(() => void this.router.navigate(['/consulta', operacion.id]));
+        }
       },
       error: (e: unknown) => {
         this.enviando.set(false);

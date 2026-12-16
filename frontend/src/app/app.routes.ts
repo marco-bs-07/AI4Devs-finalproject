@@ -35,8 +35,14 @@ export const routes: Routes = [
       {
         path: 'consulta',
         canActivate: [funcionalidadGuard('CONSULTAR')],
-        loadComponent: enConstruccion,
-        data: { titulo: 'Consultar operaciones' },
+        loadComponent: () =>
+          import('./features/consulta/consulta-operaciones').then((m) => m.ConsultaOperaciones),
+      },
+      {
+        path: 'consulta/:id',
+        canActivate: [funcionalidadGuard('CONSULTAR')],
+        loadComponent: () =>
+          import('./features/consulta/detalle-operacion').then((m) => m.DetalleOperacion),
       },
       {
         path: 'token-virtual',
