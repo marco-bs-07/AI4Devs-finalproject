@@ -84,6 +84,8 @@ public abstract class BaseOperacionesIT {
         registro.add("tav.servicios.timeout-lectura", () -> "700ms");
         // Igual para el cargo en el core (el real es 3 s; HU-05)
         registro.add("tav.servicios.core.timeout-lectura-cargo", () -> "1s");
+        // Sin scheduling en los IT (HU-08): el job se llama a mano, a través del proxy de ShedLock
+        registro.add("tav.jobs.habilitados", () -> "false");
     }
 
     @TestConfiguration

@@ -41,6 +41,8 @@ const MOTIVOS: Record<string, string> = {
   CARGO_PENDIENTE: 'Cargo programado',
   /** HU-07: una firma sobre una operación ya anulada queda en el historial con este detalle. */
   ESTADO_INVALIDO: 'Estado no válido',
+  /** HU-08: una LIBERADA con el cargo programado sin ejecutar caduca a las 23:30 con este detalle. */
+  CARGO_NO_EJECUTADO: 'Cargo no ejecutado',
 };
 
 const texto = (tabla: Record<string, string>) => (codigo: string | null | undefined) =>

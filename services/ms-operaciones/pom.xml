@@ -14,10 +14,25 @@
     <name>ms-operaciones</name>
     <description>Registro, firma, liberación, anulación y jobs de operaciones</description>
 
+    <properties>
+        <shedlock.version>6.11.0</shedlock.version>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>cl.bancoaustral.tav</groupId>
             <artifactId>tav-comun</artifactId>
+        </dependency>
+        <!-- Jobs con una sola ejecución entre instancias (HU-08). La rama 6.x es la de Spring 6 / Boot 3 -->
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-spring</artifactId>
+            <version>${shedlock.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-provider-jdbc-template</artifactId>
+            <version>${shedlock.version}</version>
         </dependency>
         <!-- Servicios simulados en los IT (contratos de readme §2.2; sustituye a Pact, ADR-0001) -->
         <dependency>
