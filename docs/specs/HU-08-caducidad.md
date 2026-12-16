@@ -172,3 +172,12 @@ No hay E2E nuevo: el job corre a las 23:30 y no se expone ningún endpoint para 
 - S5: sin semilla nueva. La semilla de demo envejece sola: sus operaciones caducan a las 23:30 de su fecha de curse. Ya hoy vencen y salen de las bandejas; con esta HU además quedan CADUCADA. Se documenta `docker compose down -v` antes de grabar o de correr el E2E.
 - S6: a las 23:30 la única carrera real es con la anulación (desde las 16:00 la firma y la liberación ya rechazan las operaciones de hoy). Con el cron adelantado (S4) también hay carreras con la firma y la liberación; están cubiertas por E7.
 - S7: si el job no corre (servicio caído a las 23:30), las rezagadas caducan en la siguiente ejecución y solo queda en los logs. Riesgo aceptado, sin alertas (no hay monitoreo en el alcance).
+
+## Resultado (fase 4)
+Aprobada por Marco el 2026-12-16, con las recomendaciones de P1 a P6 (más P5: el cron adelantado se acepta solo para la demo, sin guardia; P6: después de la caducidad, la anulación responde 409 "La operación está Caducada y no se puede anular").
+
+**Desviaciones respecto del diseño**
+- `V5__shedlock.sql` usa columnas `timestamp` (sin zona) y no `timestamptz`: ShedLock con `usingDbTime()` escribe y compara `timezone('utc', CURRENT_TIMESTAMP)`, que es un `timestamp` en UTC. Es la DDL estándar de ShedLock para PostgreSQL.
+- ShedLock **6.11.0**: la rama 7.x exige Spring 7 / Boot 4.
+- Los IT no borran la fila de `shedlock` entre tests: ShedLock recuerda que ya la insertó y desde entonces solo intenta un `UPDATE`, así que se vence su `lock_until`.
+- `CronExpression` de Spring dispara **dos veces** las 23:30 del cambio de hora de abril (-03 y -04). La segunda corrida no encuentra candidatas (idempotencia, `CaducidadIT`).

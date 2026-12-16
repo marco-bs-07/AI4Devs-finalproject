@@ -143,13 +143,15 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 
 **F6. Anulación** (funcionalidad `ANULAR`, HU-07)
 - Se permite en **REGISTRADA**, **FIRMA PARCIAL** o **FIRMADA**, con el cargo `SIN_CARGO` y la fecha de curse desde hoy. La operación pasa a **ANULADA** y deja el evento `ANULACION` en el historial, con quién la anuló.
-- No se anula una FIRMADA con el cargo `EN_PROCESO` (liberación en curso o cargo indeterminado), ni una LIBERADA, aunque su cargo esté `PENDIENTE`. Tampoco una operación con fecha de curse vencida: queda para la caducidad.
+- No se anula una FIRMADA con el cargo `EN_PROCESO` (liberación en curso o cargo indeterminado), ni una LIBERADA, aunque su cargo esté `PENDIENTE`. Tampoco una operación con fecha de curse vencida: queda para la caducidad (F7).
 - La puede anular cualquier usuario con `ANULAR` en la empresa activa, aunque no la haya registrado. No pide motivo y no tiene corte horario.
 - Se anula de a una, con el botón "Anular operación" del detalle de la consulta y un diálogo de confirmación. Una operación anulada sale de las bandejas de firma y de liberación.
 
-**F7. Caducidad automática**
-- Todos los días a las **23:30** un proceso caduca las operaciones con fecha de curse = hoy que no se liberaron (REGISTRADA, FIRMA PARCIAL o FIRMADA). Pasan a **CADUCADA**.
-- **Para HU-08** (decisión de Marco en HU-07): también caduca las LIBERADA con el cargo `PENDIENTE` y fecha de curse de hoy, porque el cargo no llegó a procesarse. El job usa el mismo control de versión que la anulación, para no pisar una anulación concurrente.
+**F7. Caducidad automática** (HU-08)
+- Todos los días a las **23:30 de Chile** un proceso de ms-operaciones caduca las operaciones con fecha de curse **hoy o anterior** que no se liberaron: REGISTRADA, FIRMA PARCIAL o FIRMADA con el cargo `SIN_CARGO`. Pasan a **CADUCADA** y dejan el evento `CADUCIDAD` en el historial, sin usuario ("Proceso automático").
+- También caduca una **LIBERADA con el cargo `PENDIENTE`**: el cargo programado no llegó a ejecutarse (decisión de Marco en HU-07, reconfirmada en HU-08). Su cargo pasa a `SIN_CARGO` y el evento lleva el detalle "Cargo no ejecutado".
+- Las de fechas anteriores (por ejemplo, si el servicio estaba caído a las 23:30) caducan en la siguiente ejecución. Una FIRMADA con el cargo `EN_PROCESO` no caduca: su resultado en el core es incierto y queda para la conciliación.
+- Con varias instancias corre una sola vez (ShedLock). Cada operación se guarda en su propia transacción con control de versión, como la anulación: no pisa una anulación, una firma ni una liberación concurrentes, y una falla en una operación no detiene a las demás.
 
 **F8. Token virtual (demo)**
 - Pantalla `/token-virtual` del portal que simula la app de token del banco (HU-10): muestra la clave dinámica vigente **del usuario conectado**, con la cuenta regresiva de 30 s, y se renueva sola. Requiere sesión y solo la ven los **apoderados** de la empresa activa; para ver el código de otro apoderado hay que iniciar sesión con él. Consultarla no renueva la sesión. La CLI quedó fuera por el recorte de ADR-0001.
@@ -175,9 +177,10 @@ stateDiagram-v2
     REGISTRADA --> ANULADA : Anular [fecha de curse ≥ hoy]
     FIRMA_PARCIAL --> ANULADA : Anular [fecha de curse ≥ hoy]
     FIRMADA --> ANULADA : Anular [SIN_CARGO, fecha de curse ≥ hoy]
-    REGISTRADA --> CADUCADA : 23:30 del día de curse
-    FIRMA_PARCIAL --> CADUCADA : 23:30 del día de curse
-    FIRMADA --> CADUCADA : 23:30 del día de curse
+    REGISTRADA --> CADUCADA : 23:30 del día de curse o posterior
+    FIRMA_PARCIAL --> CADUCADA : 23:30 del día de curse o posterior
+    FIRMADA --> CADUCADA : 23:30 del día de curse o posterior [SIN_CARGO]
+    LIBERADA --> CADUCADA : 23:30 del día de curse o posterior [cargo PENDIENTE]
     LIBERADA --> [*]
     RECHAZADA --> [*]
     ANULADA --> [*]
@@ -210,7 +213,7 @@ Junto al estado de la operación se guarda el **estado del cargo** (`SIN_CARGO`,
 | RN-18 | Si el cargo falla por saldo insuficiente o cuenta bloqueada, la operación queda RECHAZADA. |
 | RN-19 | Si el cargo da timeout, se instruye la reversa y la operación queda RECHAZADA, sin reintento. |
 | RN-20 | Solo se anulan operaciones en REGISTRADA, FIRMA PARCIAL o FIRMADA, con el cargo `SIN_CARGO` y la fecha de curse desde hoy en Chile (HU-07). |
-| RN-21 | A las 23:30 caducan las operaciones del día no liberadas. |
+| RN-21 | A las 23:30 (America/Santiago) caducan las operaciones con fecha de curse hoy o anterior que no se liberaron: REGISTRADA, FIRMA PARCIAL o FIRMADA sin cargo, y LIBERADA con el cargo `PENDIENTE` (su cargo pasa a `SIN_CARGO`). Una FIRMADA con el cargo `EN_PROCESO` no caduca (HU-08). |
 | RN-22 | Las operaciones no se pueden editar. |
 
 #### 1.2.5. Fuera de alcance
@@ -346,7 +349,7 @@ docker compose ps
 #    curl http://localhost:4200/api/v1/salud/vivo
 ```
 
-Para reiniciar los datos: `docker compose down -v` (borra el volumen; al volver a levantar se recrean schemas y semillas). Si se regenera `.env`, también hay que borrar el volumen, porque las contraseñas de BD se fijan al crearlo.
+Para reiniciar los datos: `docker compose down -v` (borra el volumen; al volver a levantar se recrean schemas y semillas). Hágalo antes de una demo o del E2E: las operaciones de la semilla caducan a las 23:30 de su fecha de curse (HU-08). Si se regenera `.env`, también hay que borrar el volumen, porque las contraseñas de BD se fijan al crearlo.
 
 Variables de `.env` (todas obligatorias salvo `COOKIE_SECURE`; `generar-env.sh` las completa):
 
@@ -431,7 +434,7 @@ ms-operaciones carga con `local`/`demo` 4 operaciones de Inversiones Los Robles 
 | $120.000.000 | REGISTRADA | Firma conjunta de Carla y Diego |
 | $800.000.000 | REGISTRADA | Monto excedido para todos |
 
-La fecha de curse es el **primer día hábil posterior al primer arranque** (hora de Chile). Con los días vencen y salen de la bandeja: `docker compose down -v` las regenera.
+La fecha de curse es el **primer día hábil posterior al primer arranque** (hora de Chile). Con los días vencen, salen de la bandeja y quedan **CADUCADAS** a las 23:30 de su fecha de curse (HU-08): `docker compose down -v` las regenera.
 
 #### Operaciones de demo (liberación)
 
@@ -444,7 +447,7 @@ ms-operaciones carga con `local`/`demo` 4 operaciones **FIRMADAS** de Inversione
 | `0011223346` | $20.000.000 | RECHAZADA: cuenta bloqueada |
 | `0011223347` | $25.000.000 | RECHAZADA: el core no confirmó el cargo (timeout de 3 s); se instruye la reversa, sin reintento |
 
-La fecha de curse es la del **día en que se aplica la semilla** si es hábil, o el próximo día hábil (hora de Chile). Los resultados del core solo se ven ese mismo día antes de las 16:00: después aparecen deshabilitadas por el corte, y si la fecha es futura quedan LIBERADAS con cargo programado. **El día de la demo, `docker compose down -v`** regenera la semilla con la fecha del día y restaura los saldos (cada liberación descuenta el monto de la cuenta). En esta entrega el cargo programado de las 08:00 (HU-09) no se ejecuta y no existe el job de conciliación (ADR-0001).
+La fecha de curse es la del **día en que se aplica la semilla** si es hábil, o el próximo día hábil (hora de Chile). Los resultados del core solo se ven ese mismo día antes de las 16:00: después aparecen deshabilitadas por el corte, y si la fecha es futura quedan LIBERADAS con cargo programado. **El día de la demo, `docker compose down -v`** regenera la semilla con la fecha del día y restaura los saldos (cada liberación descuenta el monto de la cuenta). Hay que hacerlo también antes de correr el E2E: a las 23:30 de su fecha de curse, la caducidad (HU-08) deja las operaciones de la semilla en CADUCADA. En esta entrega el cargo programado de las 08:00 (HU-09) no se ejecuta y no existe el job de conciliación (ADR-0001).
 
 #### Tests
 
@@ -528,7 +531,7 @@ flowchart TB
 - **Arquitectura hexagonal** (puertos y adaptadores) dentro de cada microservicio Spring Boot: el dominio (por ejemplo, las reglas de firma o de corte horario) no depende de frameworks y se prueba de forma aislada.
 - **Simuladores como adaptadores externos:** `sim-firmas-poderes` y `sim-core-cuentas` exponen el mismo tipo de contrato que tendrían los sistemas reales. Se podrían reemplazar sin tocar `ms-operaciones`.
 - Comunicación **síncrona REST/JSON** entre servicios, con timeouts explícitos.
-- Procesos programados (`@Scheduled` + ShedLock) para la caducidad, el cargo programado y la conciliación.
+- Procesos programados (`@Scheduled` + ShedLock) en ms-operaciones. Hoy existe la caducidad de las 23:30 (HU-08); el cargo programado (HU-09) y la conciliación no se construyen en esta entrega.
 
 **Por qué esta arquitectura.**
 1. **Fidelidad con el entorno real** (Angular → BFF Node → microservicios Spring Boot en GKE). El objetivo del proyecto es comparar el desarrollo con IA frente al proceso tradicional; con un stack distinto la comparación no valdría.
@@ -552,7 +555,7 @@ flowchart TB
 | **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, selección de empresa, menú perfilado, registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
 | **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
 | **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway; TOTP y AES-256-GCM con el JDK (`javax.crypto`, sin librerías externas; HU-10) | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay y semillas cifradas. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
-| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s; read 3 s para el cargo y la reversa en el core), un plazo total de 3 s por registro, 2 s por lote de firma y 8 s por lote de liberación (más un `statement_timeout` de 1 s por transacción), ShedLock (llega con la primera HU que tenga jobs, HU-08) | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Jobs (pendientes): caducidad 23:30 (HU-08), cargo programado 08:00 (HU-09, opcional por ADR-0001) y conciliación de cargos cada 5 min (sin HU en esta entrega). | `operacion`, `firma`, `historial_estado`, `shedlock` |
+| **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s; read 3 s para el cargo y la reversa en el core), un plazo total de 3 s por registro, 2 s por lote de firma y 8 s por lote de liberación (más un `statement_timeout` de 1 s por transacción), ShedLock 6.11 con `JdbcTemplateLockProvider` (HU-08) | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Job de caducidad a las 23:30 de Chile (HU-08). Pendientes: cargo programado 08:00 (HU-09, opcional por ADR-0001) y conciliación de cargos cada 5 min (sin HU en esta entrega). | `operacion`, `firma`, `historial_estado`, `shedlock` |
 | **ms-feriados** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Feriados (legales o bancario, el 31-12) y regla de día hábil (de lunes a viernes y no feriado). | `feriado` |
 | **ms-bancos** | Spring Boot 3.5, Java 25, Flyway, caché Caffeine | Catálogo de instituciones financieras y servicios de pago en los que participa cada una, con dos niveles de habilitación: el banco (`vigente`) y cada servicio (`habilitado`). | `banco`, `banco_servicio` |
 | **sim-firmas-poderes** | Spring Boot 3.5, Java 25, Flyway | Simula el sistema Firmas, Sociedades y Poderes: grupos de apoderados por cuenta y evaluación *sin estado* de una firma con las firmas previas. | `grupo_poder`, `grupo_miembro` |
@@ -782,6 +785,7 @@ flowchart LR
 - **Configuración:** variables en `.env` (no versionado; se versiona `.env.example`) y perfiles Spring `local`, `demo` y `test`.
 - **Red:** solo el frontend publica un puerto en el host. El resto de servicios solo es accesible dentro de la red `tav-net`.
 - **Persistencia:** volumen `pgdata`. `docker compose down -v` reinicia los datos y las semillas se vuelven a cargar.
+- **Procesos programados:** ms-operaciones corre la caducidad a las 23:30 de Chile (`tav.caducidad.cron`, por defecto `0 30 23 * * *`, zona `America/Santiago`; `tav.caducidad.habilitada` la apaga). ShedLock guarda el bloqueo en `operaciones.shedlock` con la hora de la base, así que con varias réplicas corre una sola vez. El cron se puede adelantar solo para una demo: antes de las 16:00 caducaría operaciones de hoy que todavía se podían firmar o liberar.
 - **Integración continua (GitHub Actions):** en cada push o pull request:
   1. Build, tests unitarios y de integración (Testcontainers) de cada servicio (matriz por servicio).
   2. Lint, tests y build del BFF y del frontend.
@@ -840,8 +844,8 @@ Estrategia en pirámide, con el foco en las reglas de negocio.
   - Cuenta `0011223346` → `CUENTA_BLOQUEADA`.
   - Cuenta `0011223347` → timeout, verificando que se invoca la reversa y que **no** hay reintento.
 - **Jobs:**
-  - La caducidad a las 23:30 afecta solo a operaciones de hoy no liberadas.
-  - El cargo programado a las 08:00 procesa solo las operaciones LIBERADAS con cargo PENDIENTE.
+  - Caducidad (HU-08): matriz estado × cargo × fecha (ayer, hoy, mañana); a las 23:30 de Chile en verano (02:30 UTC) y en invierno (03:30 UTC), y las 23:30 repetidas del cambio de hora de abril sin efecto (idempotencia); con el bloqueo de ShedLock tomado no corre; un timeout de la base en una operación no detiene a las demás; una anulación concurrente gana y la caducidad la omite, y si la caducidad gana, la anulación responde 409 "La operación está Caducada y no se puede anular".
+  - El cargo programado a las 08:00 procesaría solo las operaciones LIBERADAS con cargo PENDIENTE (HU-09, no construida).
 - **Fecha de curse:** sábado, feriado (18/09) y hoy + 16 → error. Hoy + 15 hábil → OK.
 - **Seguridad:**
   - Delegado intentando firmar → 403.
@@ -954,6 +958,12 @@ erDiagram
         uuid usuario_id "NULL si es un job"
         varchar detalle "NULL"
         timestamptz ocurrido_en "NOT NULL"
+    }
+    SHEDLOCK {
+        varchar name PK "nombre del job"
+        timestamp lock_until "NOT NULL, UTC"
+        timestamp locked_at "NOT NULL, UTC"
+        varchar locked_by "NOT NULL"
     }
 ```
 
@@ -1121,7 +1131,7 @@ Transferencia de alto valor. Agregado raíz del dominio.
 
 Índices: `(empresa_id, estado)` para las bandejas, `(fecha_curse, estado)` para los jobs y `(estado_cargo)` para la conciliación (parcial: solo `PENDIENTE` y `EN_PROCESO`).
 
-> **Estado de implementación:** existen `operacion` (V2) e `historial_estado` (V3) desde HU-03, y `firma` (V4) desde HU-04, con la semilla de demo `V1000__semilla_operaciones.sql` (4 operaciones para la firma). HU-05 agregó la semilla `V1001__semilla_liberacion.sql` (4 operaciones FIRMADAS, una por cuenta de escenario del core) y usa las columnas de liberación de `operacion` que ya existían. `shedlock` llega con la primera HU que tenga jobs (HU-08).
+> **Estado de implementación:** existen `operacion` (V2) e `historial_estado` (V3) desde HU-03, y `firma` (V4) desde HU-04, con la semilla de demo `V1000__semilla_operaciones.sql` (4 operaciones para la firma). HU-05 agregó la semilla `V1001__semilla_liberacion.sql` (4 operaciones FIRMADAS, una por cuenta de escenario del core) y usa las columnas de liberación de `operacion` que ya existían. HU-08 agregó `shedlock` (V5).
 
 #### `operaciones.firma`
 Firma **aceptada** de un apoderado sobre una operación. Las firmas rechazadas no se guardan aquí; quedan en `historial_estado` como evento `FIRMA_RECHAZADA`.
@@ -1149,8 +1159,18 @@ Bitácora inmutable de eventos de la operación. Relación 1:N con `operacion`.
 | estado_nuevo | `varchar(15)` | NOT NULL | Estado resultante |
 | evento | `varchar(30)` | NOT NULL | `REGISTRO`, `FIRMA`, `FIRMA_RECHAZADA`, `LIBERACION`, `CARGO_PROGRAMADO`, `RECHAZO_CORE`, `ANULACION`, `CADUCIDAD` |
 | usuario_id | `uuid` | NULL | NULL si lo genera un job |
-| detalle | `varchar(255)` | NULL | Motivo o código de error |
+| detalle | `varchar(255)` | NULL | Motivo o código de error (`CARGO_NO_EJECUTADO` en la caducidad de una LIBERADA con el cargo pendiente) |
 | ocurrido_en | `timestamptz` | NOT NULL | Momento |
+
+#### `operaciones.shedlock`
+Bloqueo de los jobs entre instancias (ShedLock, HU-08). Una fila por job (`caducidad`); solo la escribe ShedLock. Columnas sin zona porque ShedLock, con la hora de la base, escribe y compara `timezone('utc', CURRENT_TIMESTAMP)` (DDL estándar de ShedLock para PostgreSQL).
+
+| Atributo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| name | `varchar(64)` | PK | Nombre del job |
+| lock_until | `timestamp` | NOT NULL | Hasta cuándo está tomado (UTC) |
+| locked_at | `timestamp` | NOT NULL | Cuándo se tomó (UTC) |
+| locked_by | `varchar(255)` | NOT NULL | Instancia que lo tomó |
 
 #### `feriados.feriado`
 
@@ -1702,7 +1722,7 @@ components:
                   estadoNuevo: { $ref: '#/components/schemas/EstadoOperacion' }
                   evento: { type: string, enum: [REGISTRO, FIRMA, FIRMA_RECHAZADA, LIBERACION, CARGO_PROGRAMADO, RECHAZO_CORE, ANULACION, CADUCIDAD] }
                   usuario: { allOf: [{ $ref: '#/components/schemas/UsuarioRef' }], nullable: true, description: null si lo generó un job }
-                  detalle: { type: string, nullable: true, description: Código del rechazo o grupo de la firma }
+                  detalle: { type: string, nullable: true, description: "Código del rechazo, grupo de la firma o CARGO_NO_EJECUTADO (caducidad de una LIBERADA con el cargo pendiente)" }
                   ocurridoEn: { type: string, format: date-time }
     BandejaLiberacion:
       type: object
@@ -1923,7 +1943,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final: sin el cargo programado de las 08:00 (HU-09) ni el job de conciliación |
 | HU-06 | Consultar operaciones y ver detalle con historial | Media | 5 | ✅ Entrega final: cuentas completas, nombres desde ms-usuarios y bitácora completa |
 | HU-07 | Anular operación | Media | 3 | ✅ Entrega final: de a una desde el detalle, sin motivo; no anula vencidas, LIBERADA ni cargo en curso |
-| HU-08 | Caducidad automática a las 23:30 | Media | 3 | Entrega final |
+| HU-08 | Caducidad automática a las 23:30 | Media | 3 | ✅ Entrega final: también las rezagadas y las LIBERADA con el cargo pendiente; no las de cargo en curso |
 | HU-09 | Cargo programado de operaciones liberadas con fecha futura | Media | 5 | Opcional: solo si sobra tiempo (ADR-0001) |
 | HU-10 | Token virtual (pantalla web; CLI fuera por ADR-0001) | Media | 3 | ✅ Entrega final: con sesión, solo el código propio y solo para apoderados |
 | HU-11 | Catálogos de feriados y bancos | Alta | 3 | ✅ Entrega 2 (PR #17) |
@@ -2271,7 +2291,62 @@ Característica: Anular operación (HU-07)
 - `UPDATE` defensivo: además de la versión, el `WHERE` exige un estado anulable y `estado_cargo = 'SIN_CARGO'`. Sin migraciones: `ANULADA` y `ANULACION` ya estaban en los CHECK.
 - Anular no llama a ningún servicio externo: solo se anula sin cargo, así que no hay cargo que reversar.
 - **Riesgo documentado:** una firma rechazada (`SIN_PODERES`, `MONTO_EXCEDIDO`) que se evaluó antes de la anulación y se guarda después deja su `FIRMA_RECHAZADA` en el historial, después de `ANULACION`. Es el comportamiento de HU-04, donde todos los rechazos van al historial sin control de versión.
-- **Para HU-08:** ver la nota de F7.
+- **HU-08:** una operación caducada ya no se anula (409 "La operación está Caducada y no se puede anular").
+
+---
+
+#### HU-08 · Caducidad automática a las 23:30
+
+**Como** banco,
+**quiero** que las operaciones que no se liberaron caduquen al final de su día de curse,
+**para** que no queden operaciones vencidas pendientes de firma o de liberación.
+
+Spec técnica: [`docs/specs/HU-08-caducidad.md`](docs/specs/HU-08-caducidad.md). Reglas: RN-21 (y la decisión de HU-07 sobre las LIBERADA con el cargo pendiente).
+
+```gherkin
+Característica: Caducidad automática a las 23:30 (HU-08)
+
+  Escenario: Caducan las operaciones del día no liberadas
+    Dado operaciones de hoy en REGISTRADA, FIRMA_PARCIAL y FIRMADA con el cargo SIN_CARGO
+    Cuando se ejecuta la caducidad a las 23:30 de Chile
+    Entonces quedan CADUCADA, con la versión + 1, y conservan sus firmas y su grupo
+    Y cada una tiene un evento CADUCIDAD sin usuario ("Proceso automático") y sin detalle
+
+  Escenario: Caduca una LIBERADA con el cargo programado sin ejecutar
+    Dado una operación de hoy LIBERADA con el cargo PENDIENTE
+    Cuando se ejecuta la caducidad
+    Entonces queda CADUCADA con el cargo SIN_CARGO y conserva quién la liberó y cuándo
+    Y su evento CADUCIDAD lleva el detalle "Cargo no ejecutado"
+
+  Escenario: No caducan
+    Dado operaciones LIBERADA con cargo APLICADO, RECHAZADA, ANULADA, CADUCADA, FIRMADA con cargo EN_PROCESO
+      o con fecha de curse futura
+    Cuando se ejecuta la caducidad
+    Entonces ninguna cambia
+
+  Escenario: Rezagadas
+    Dado una REGISTRADA con fecha de curse de ayer (la caducidad de ayer no corrió)
+    Cuando se ejecuta la caducidad de hoy
+    Entonces queda CADUCADA
+
+  Escenario: Hora de Chile y una sola ejecución
+    Dado que el job se programa a las 23:30 en America/Santiago y con ShedLock
+    Entonces se dispara a las 23:30 de Chile en verano y en invierno, y con varias instancias corre una sola vez
+    Y si el cambio de hora de abril repite las 23:30, la segunda corrida no caduca nada
+
+  Escenario: Concurrencia y fallas
+    Dado que una anulación, una firma o una liberación cambió la operación entre la lectura y el guardado
+    Entonces la caducidad relee una vez y decide con el estado nuevo
+    Y si la caducidad ganó, la anulación responde 409 "La operación está Caducada y no se puede anular"
+      y la firma o la liberación responden ESTADO_INVALIDO sin llamar al core
+    Y si una operación falla (por ejemplo, un timeout de la base), esa no cambia y las demás caducan
+```
+
+**Notas técnicas**
+- `CaducidadJob` (`infrastructure.scheduling`) con `@Scheduled(cron = "${tav.caducidad.cron:0 30 23 * * *}", zone = "America/Santiago")` y `@SchedulerLock(name = "caducidad", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")`. Llama a `CaducarOperacionesUseCase`, que usa un único instante del `Clock` por corrida y registra en el log cuántas caducaron, cuántas se omitieron por concurrencia y cuántas fallaron.
+- Una transacción por operación (ADR-0005) con el `UPDATE` defensivo de HU-07: el `WHERE` exige la versión leída y un estado y cargo caducables. Sin cambios en los CHECK: `CADUCADA` y `CADUCIDAD` ya existían. Migración nueva: `V5__shedlock.sql`.
+- No hay endpoint para disparar el job ni cambios en el BFF. El frontend solo agrega la etiqueta "Cargo no ejecutado".
+- **Riesgo aceptado:** si el servicio está caído a las 23:30, las operaciones caducan en la siguiente ejecución y solo queda en los logs (sin alertas).
 
 ---
 
@@ -2397,7 +2472,7 @@ Característica: Anular operación (HU-07)
 
 **Descripción.** Crear con Flyway, en `ms-operaciones`, las tablas `operacion`, `firma` e `historial_estado` y la tabla de ShedLock, con todas las restricciones e índices de la sección 3. Añadir semillas para el perfil `local`.
 
-> **Avance (HU-03):** hechas `V2__operacion.sql` (con los índices) y `V3__historial_estado.sql`; la numeración empieza en V2 porque `V1__baseline.sql` ya existía. HU-04 agregó `V4__firma.sql` y la semilla `V1000__semilla_operaciones.sql`; HU-05, la semilla `V1001__semilla_liberacion.sql`. `shedlock` se agrega con la primera HU que tenga jobs (HU-08).
+> **Avance (HU-03):** hechas `V2__operacion.sql` (con los índices) y `V3__historial_estado.sql`; la numeración empieza en V2 porque `V1__baseline.sql` ya existía. HU-04 agregó `V4__firma.sql` y la semilla `V1000__semilla_operaciones.sql`; HU-05, la semilla `V1001__semilla_liberacion.sql`; HU-08, `V5__shedlock.sql` (columnas `timestamp` en UTC, ver §3.2).
 
 **Alcance**
 1. `db/init/01-schemas.sh` (PostgreSQL, ya creado en TEC-01):
