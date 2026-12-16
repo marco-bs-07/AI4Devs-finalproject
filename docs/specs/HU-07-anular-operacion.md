@@ -183,6 +183,18 @@ Característica: Anular operación (HU-07)
 
 Los IT hacen avanzar el reloj entre los pasos, para que el orden del historial no dependa de un UUID aleatorio.
 
+### Resultado (fase 4, 2026-12-16)
+Todos los criterios del plan quedaron cubiertos y en verde:
+- **ms-operaciones:** 276 unitarios (53 en `OperacionAnulacionTest`, 9 en `AnularOperacionUseCaseTest`) y 206 IT (20 en `AnulacionIT`, 4 en `AnulacionConcurrenciaIT`, más 1 nuevo en `SeguridadOperacionesIT` y 1 en `OpenApiOperacionesIT`).
+- **BFF:** 375 tests (`anulacion.test.ts` y el bloque "anulación" de `operacionesClient.test.ts`).
+- **Frontend:** 189 tests (bloque HU-07 de `detalle-operacion.spec.ts` y `hoy-chile.spec.ts`).
+- **E2E:** 10/10, incluido `anulacion.spec.ts`. La liberación corrió por la rama "cargo inmediato" (16-12-2026, 13:09), con `docker compose down -v` antes.
+
+Desviaciones menores respecto del diseño:
+- Las pruebas del diálogo (título, beneficiario, monto, aviso, Cancelar, Esc y clic fuera) quedaron en `detalle-operacion.spec.ts`, porque se prueban a través del botón. No hay un `confirmar-anulacion.spec.ts` aparte.
+- `AnulacionRepositoryPort` declara su propio `ConflictoDeVersionException` anidado, igual que los puertos de la firma y la liberación, para no acoplar un puerto con otro. El patrón de reintento es el mismo.
+- "Hoy en Chile" en el frontend: nuevo `shared/fechas/hoy-chile.ts`, con un reloj inyectable (`RELOJ`).
+
 ## Tickets
 1. TAV-BE-12a · ms-operaciones: dominio (`rechazoDeAnulacion`, `anular`, `Anulacion`, `EstadoInvalidoException`) y `AnularOperacionUseCase` con su puerto.
 2. TAV-BE-12b · ms-operaciones: adaptador JDBC, controller, manejador (409), OpenAPI y tests de integración y concurrencia.

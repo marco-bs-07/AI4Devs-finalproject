@@ -141,11 +141,15 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 - La consulta muestra las cuentas **completas** (decisión de Marco en HU-06); las bandejas y los logs siguen enmascarándolas.
 - El aviso de éxito del registro ofrece "Ver detalle" a quien tiene `CONSULTAR`.
 
-**F6. Anulación** (funcionalidad `ANULAR`)
-- Se permite en **REGISTRADA**, **FIRMA PARCIAL** o **FIRMADA**. La operación pasa a **ANULADA**.
+**F6. Anulación** (funcionalidad `ANULAR`, HU-07)
+- Se permite en **REGISTRADA**, **FIRMA PARCIAL** o **FIRMADA**, con el cargo `SIN_CARGO` y la fecha de curse desde hoy. La operación pasa a **ANULADA** y deja el evento `ANULACION` en el historial, con quién la anuló.
+- No se anula una FIRMADA con el cargo `EN_PROCESO` (liberación en curso o cargo indeterminado), ni una LIBERADA, aunque su cargo esté `PENDIENTE`. Tampoco una operación con fecha de curse vencida: queda para la caducidad.
+- La puede anular cualquier usuario con `ANULAR` en la empresa activa, aunque no la haya registrado. No pide motivo y no tiene corte horario.
+- Se anula de a una, con el botón "Anular operación" del detalle de la consulta y un diálogo de confirmación. Una operación anulada sale de las bandejas de firma y de liberación.
 
 **F7. Caducidad automática**
 - Todos los días a las **23:30** un proceso caduca las operaciones con fecha de curse = hoy que no se liberaron (REGISTRADA, FIRMA PARCIAL o FIRMADA). Pasan a **CADUCADA**.
+- **Para HU-08** (decisión de Marco en HU-07): también caduca las LIBERADA con el cargo `PENDIENTE` y fecha de curse de hoy, porque el cargo no llegó a procesarse. El job usa el mismo control de versión que la anulación, para no pisar una anulación concurrente.
 
 **F8. Token virtual (demo)**
 - Pantalla `/token-virtual` del portal que simula la app de token del banco (HU-10): muestra la clave dinámica vigente **del usuario conectado**, con la cuenta regresiva de 30 s, y se renueva sola. Requiere sesión y solo la ven los **apoderados** de la empresa activa; para ver el código de otro apoderado hay que iniciar sesión con él. Consultarla no renueva la sesión. La CLI quedó fuera por el recorte de ADR-0001.
@@ -571,7 +575,7 @@ flowchart TB
 >
 > **Implementado en la entrega final (HU-06):** en ms-operaciones, `GET /operaciones` y `GET /operaciones/{id}`, y la cabecera `Location` del registro; en ms-usuarios, `GET /empresas/{empresaId}/usuarios`.
 >
-> El resto es el diseño objetivo de las HU pendientes: la anulación en ms-operaciones (HU-07).
+> **Implementado en la entrega final (HU-07):** en ms-operaciones, `POST /operaciones/{id}/anulacion`.
 
 **ms-usuarios**
 
@@ -594,7 +598,7 @@ flowchart TB
 | `GET /operaciones/bandeja-firma` | Bandeja de firma: REGISTRADA y FIRMA_PARCIAL de la empresa activa, firmables ahora y sin firma del usuario, por fecha de curse y número: `[{id, numero, cuentaCargo, nombreBeneficiario, bancoAbonoNombre, monto, fechaCurse, estado}]` (HU-04) |
 | `POST /operaciones/liberaciones` | Liberar un lote de 1 a 10 (`{operacionIds}`, sin TOTP): `200 {resumen, resultados[]}`, uno por operación y en el orden del request, con `estadoCargo` y `fechaCurse`. Lote vacío, de más de 10, con repetidas o mal formado → 400 `LOTE_INVALIDO`. Plazo del lote: 8 s (`tav.liberacion.presupuesto`); las operaciones que no alcanzan a procesarse responden `SERVICIO_NO_DISPONIBLE` (HU-05) |
 | `GET /operaciones/bandeja-liberacion` | Bandeja de liberación: `{corteHorario, saldos: [{cuenta, saldo, bloqueada}] \| null, operaciones: [{id, numero, cuentaCargo, nombreBeneficiario, bancoAbonoNombre, monto, fechaCurse, liberableAhora}]}`. Operaciones FIRMADAS con cargo `SIN_CARGO` y fecha de curse ≥ hoy de la empresa activa, por fecha de curse y número; `liberableAhora` es false para las de hoy desde las 16:00. `saldos` son todas las cuentas de la empresa según el core, o null si el core no respondió (HU-05) |
-| `POST /operaciones/{id}/anulacion` | Anular |
+| `POST /operaciones/{id}/anulacion` | Anular, sin cuerpo (si llega uno, se ignora): `200` con la operación ANULADA. Exige `ANULAR` (403) antes de mirar el id. Inexistente, de otra empresa o id que no es UUID → 404 `OPERACION_NO_ENCONTRADA`. Estado distinto de REGISTRADA, FIRMA_PARCIAL o FIRMADA, cargo distinto de `SIN_CARGO` o fecha de curse vencida → 409 `ESTADO_INVALIDO` con el motivo en `detail`. Guarda con control de versión y, ante un conflicto, relee una vez (HU-07) |
 
 **ms-feriados**
 
@@ -843,7 +847,8 @@ Estrategia en pirámide, con el foco en las reglas de negocio.
   - Delegado intentando firmar → 403.
   - Usuario sin `LIBERAR` → 403.
   - Reutilizar el mismo TOTP → `TOTP_INVALIDO`.
-- **E2E:** Ana registra $120M → Carla y Diego firman → Ana libera → estado LIBERADA y saldo descontado en el core.
+- **Anulación (HU-07):** matriz estado × cargo (solo REGISTRADA, FIRMA_PARCIAL y FIRMADA con `SIN_CARGO`); fecha de ayer → 409 "La fecha de curse ya pasó"; a las 16:00 y a las 23:59 se anula; anular durante el cargo en el core → 409 y la liberación termina; si la anulación gana, la liberación y la firma posteriores responden `ESTADO_INVALIDO` sin llamar al core ni crear la firma; dos anulaciones a la vez → una 200 y una 409, con un solo evento.
+- **E2E:** Ana registra $120M → Carla y Diego firman → Ana libera → estado LIBERADA y saldo descontado en el core. Ana registra una operación y la anula desde el detalle (HU-07).
 
 ---
 
@@ -1210,7 +1215,7 @@ Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de ca
 
 ## 4. Especificación de la API
 
-Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). Los tres están implementados: `POST /operaciones` (HU-03), `POST /operaciones/firmas` (HU-04) y `POST /operaciones/liberaciones` (HU-05). También se documentan las bandejas de firma (`GET /api/v1/operaciones/bandeja-firma`, HU-04) y de liberación (`GET /api/v1/operaciones/bandeja-liberacion`, HU-05), cada una con la misma autorización que su acción. Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
+Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). Los tres están implementados: `POST /operaciones` (HU-03), `POST /operaciones/firmas` (HU-04) y `POST /operaciones/liberaciones` (HU-05). También se documentan la consulta (HU-06) y la anulación (`POST /api/v1/operaciones/{id}/anulacion`, HU-07). También se documentan las bandejas de firma (`GET /api/v1/operaciones/bandeja-firma`, HU-04) y de liberación (`GET /api/v1/operaciones/bandeja-liberacion`, HU-05), cada una con la misma autorización que su acción. Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
 
 ```yaml
 openapi: 3.0.3
@@ -1365,6 +1370,40 @@ paths:
               schema: { $ref: '#/components/schemas/Problema' }
         '503':
           description: SERVICIO_NO_DISPONIBLE (ms-operaciones no responde)
+
+  /operaciones/{id}/anulacion:
+    post:
+      summary: Anular una operación
+      description: >-
+        Requiere ANULAR en la empresa activa (HU-07, RN-07); la autorización va antes que el id, así que sin ANULAR
+        responde 403 aunque el id no sea un UUID. Sin cuerpo: si llega uno, no se reenvía. Se anula una operación
+        REGISTRADA, FIRMA_PARCIAL o FIRMADA, con el cargo SIN_CARGO y la fecha de curse desde hoy en Chile (RN-20), a
+        cualquier hora. Deja el evento ANULACION en el historial. Una segunda anulación responde 409.
+      operationId: anularOperacion
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Operación anulada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Operacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinFuncionalidad' }
+        '404':
+          description: OPERACION_NO_ENCONTRADA (no existe, es de otra empresa o el id no es un UUID)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        '409':
+          description: >-
+            ESTADO_INVALIDO, con el motivo en detail: "La operación está <Estado> y no se puede anular", "La operación
+            tiene un cargo en curso", "La fecha de curse ya pasó" o "La operación cambió; actualice el detalle"
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        '503':
+          description: SERVICIO_NO_DISPONIBLE (ms-operaciones o su base no responden)
 
   /operaciones/firmas:
     post:
@@ -1861,7 +1900,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | `MONTO_EXCEDIDO` | por operación | Ningún grupo del firmante cubre el monto |
 | `FIRMA_DUPLICADA` | por operación | El usuario ya firmó la operación |
 | `OPERACION_NO_ENCONTRADA` | por operación / 404 | El ID no existe o no pertenece a la empresa activa. En el detalle de la consulta (HU-06) es un 404, también con un id que no es UUID |
-| `ESTADO_INVALIDO` | por operación / 409 | La operación no está en un estado que admita la acción |
+| `ESTADO_INVALIDO` | por operación / 409 | La operación no está en un estado que admita la acción. En la firma y la liberación va por operación; en la anulación (HU-07) es un 409 con el motivo en `detail` |
 | `SERVICIO_NO_DISPONIBLE` | por operación | **Firma:** sim-firmas-poderes o la base no responden, o se agotó el plazo de 2 s del lote; la operación no cambia de estado (si no se pudo leer, `numero` y `estado` van en null). **Liberación:** se agotó el plazo de 8 s del lote, el core no se pudo contactar o respondió 404 `CUENTA_NO_ENCONTRADA` (la operación sigue FIRMADA / `SIN_CARGO`), o la base falló; si el fallo ocurrió con el cargo ya en curso (409 `CARGO_INCONSISTENTE`, o la base cayó después del cargo) la operación queda FIRMADA con `estadoCargo: EN_PROCESO`, fuera de la bandeja, para la conciliación futura |
 | `CORTE_HORARIO` | por operación | Liberación de una operación del día desde las 16:00 |
 | `SALDO_INSUFICIENTE` | por operación | El core rechaza por saldo |
@@ -1883,7 +1922,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | **HU-04** | **Firmar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final |
 | **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final: sin el cargo programado de las 08:00 (HU-09) ni el job de conciliación |
 | HU-06 | Consultar operaciones y ver detalle con historial | Media | 5 | ✅ Entrega final: cuentas completas, nombres desde ms-usuarios y bitácora completa |
-| HU-07 | Anular operación (debe rechazar las FIRMADA con cargo `EN_PROCESO`, nota de HU-05) | Media | 3 | Entrega final |
+| HU-07 | Anular operación | Media | 3 | ✅ Entrega final: de a una desde el detalle, sin motivo; no anula vencidas, LIBERADA ni cargo en curso |
 | HU-08 | Caducidad automática a las 23:30 | Media | 3 | Entrega final |
 | HU-09 | Cargo programado de operaciones liberadas con fecha futura | Media | 5 | Opcional: solo si sobra tiempo (ADR-0001) |
 | HU-10 | Token virtual (pantalla web; CLI fuera por ADR-0001) | Media | 3 | ✅ Entrega final: con sesión, solo el código propio y solo para apoderados |
@@ -2179,9 +2218,60 @@ Característica: Liberación de operaciones
 - Los rechazos que no cambian la operación (`CORTE_HORARIO`, `ESTADO_INVALIDO`, `OPERACION_NO_ENCONTRADA`, `SERVICIO_NO_DISPONIBLE`) no dejan evento en el historial; los del core quedan como `RECHAZO_CORE`, y las liberaciones como `LIBERACION`.
 - En esos casos de cargo indeterminado (`EN_PROCESO`), el resultado conserva su código (`SERVICIO_NO_DISPONIBLE` o `TIMEOUT_CORE`), pero el mensaje es "Resultado del cargo en verificación, no reintente" (decisión de Marco en la revisión del PR).
 - **Pendiente (riesgo conocido):** el job de conciliación no se construye. Una operación cuyo cargo quedó `EN_PROCESO` no vuelve a la bandeja y se resolvería consultando `GET /cargos/{idOperacion}`: la reversa falló, la base cayó después del cargo, el core respondió 409 `CARGO_INCONSISTENTE`, o la conexión con la base se cortó durante el commit del paso a `EN_PROCESO` (en ese caso la respuesta informa `SIN_CARGO` y el core nunca se llamó).
-- **Para HU-07:** la anulación debe rechazar las operaciones FIRMADA con cargo `EN_PROCESO`.
+- **Hecho en HU-07:** la anulación rechaza las operaciones FIRMADA con cargo `EN_PROCESO`.
 
 **Definition of Done:** tests con `Clock` fijo para el corte horario, tests de integración con WireMock para los cuatro resultados del core (OK, saldo, bloqueo, timeout + reversa), e2e del escenario feliz y revisión de código aprobada.
+
+---
+
+#### HU-07 · Anular operación
+
+**Como** usuario con la funcionalidad `ANULAR` en la empresa activa,
+**quiero** anular una operación que todavía no se liberó,
+**para** que no siga el flujo de firma ni de liberación.
+
+Spec técnica: [`docs/specs/HU-07-anular-operacion.md`](docs/specs/HU-07-anular-operacion.md). Reglas: RN-07 y RN-20.
+
+```gherkin
+Característica: Anular operación (HU-07)
+
+  Antecedentes:
+    Dado que Ana Delegada tiene ANULAR y CONSULTAR en Inversiones Los Robles
+
+  Escenario: Anular una REGISTRADA, FIRMA_PARCIAL o FIRMADA sin cargo
+    Dado una operación de Los Robles en uno de esos estados, con el cargo SIN_CARGO y fecha de curse desde hoy
+    Cuando Ana la anula desde el detalle y confirma el diálogo
+    Entonces ve "Operación N° X anulada" y la operación queda ANULADA, con sus firmas y su grupo
+    Y el historial incluye el evento ANULACION de Ana
+    Y la operación ya no aparece en las bandejas de firma ni de liberación
+
+  Escenario: Estado, cargo o fecha que no admiten la anulación
+    Dado una operación LIBERADA (cargo APLICADO o PENDIENTE), RECHAZADA, ANULADA, CADUCADA, FIRMADA con cargo
+      EN_PROCESO o con fecha de curse anterior a hoy
+    Cuando se pide su anulación
+    Entonces se responde 409 ESTADO_INVALIDO con el motivo y la operación no cambia
+    Y el detalle no muestra el botón "Anular operación"
+
+  Escenario: Sin corte horario
+    Dado una operación REGISTRADA con fecha de curse hoy
+    Cuando Ana la anula a las 16:00 o a las 23:59
+    Entonces queda ANULADA
+
+  Escenario: Sin la funcionalidad, de otra empresa o inexistente
+    Cuando Carla, que no tiene ANULAR, pide anular → 403 SIN_FUNCIONALIDAD (en el BFF y en el servicio)
+    Cuando se pide anular una operación de otra empresa, inexistente o con un id que no es UUID → 404
+
+  Escenario: Concurrencia
+    Dado que una firma o una liberación cambió la operación entre la lectura y el guardado de la anulación
+    Entonces la anulación relee una vez y decide con el estado nuevo
+    Y si la anulación ganó, la firma o la liberación posterior responde ESTADO_INVALIDO sin llamar al core
+```
+
+**Notas técnicas**
+- `UPDATE` defensivo: además de la versión, el `WHERE` exige un estado anulable y `estado_cargo = 'SIN_CARGO'`. Sin migraciones: `ANULADA` y `ANULACION` ya estaban en los CHECK.
+- Anular no llama a ningún servicio externo: solo se anula sin cargo, así que no hay cargo que reversar.
+- **Riesgo documentado:** una firma rechazada (`SIN_PODERES`, `MONTO_EXCEDIDO`) que se evaluó antes de la anulación y se guarda después deja su `FIRMA_RECHAZADA` en el historial, después de `ANULACION`. Es el comportamiento de HU-04, donde todos los rechazos van al historial sin control de versión.
+- **Para HU-08:** ver la nota de F7.
 
 ---
 
