@@ -2472,3 +2472,19 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
   - tras la revisión, el mensaje "Resultado del cargo en verificación, no reintente" cuando el cargo queda `EN_PROCESO`.
 - **Revisión:** el revisor aprobó con cambios y 13 hallazgos. Se corrigieron 7, Marco decidió 2 (entre ellos el mensaje del cargo indeterminado) y 4 quedaron justificados en el PR. El CI destapó que las IT de semillas dependían del orden de ejecución: un `@BeforeEach` redefinido sin su anotación no se ejecutaba. Evidencia: 183 unitarios + 158 IT, BFF 323, frontend 141 y E2E 9/9 (rama de cargo programado).
 - **Merge:** 2026-12-15, en `final-project-marco-bello`.
+
+**Pull Request 10 · [#31](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/31) · HU-06: consulta de operaciones con filtros, detalle e historial**
+
+- **Qué incluye:**
+  - ms-operaciones: `GET /operaciones` (empresa activa, número descendente, filtros por estado y fecha de curse con rango ≤ 366 días, paginado; conteo y página con `REPEATABLE_READ`), `GET /operaciones/{id}` (firmas e historial completo; otra empresa o id no UUID → 404) y la cabecera `Location` del registro;
+  - ms-usuarios: `GET /empresas/{empresaId}/usuarios` (solo la empresa activa con `CONSULTAR`, incluye usuarios inactivos);
+  - BFF: `GET /api/v1/operaciones` y `GET /api/v1/operaciones/{id}`, que compone el detalle con el nombre y el RUT de cada usuario y se degrada sin nombres si ms-usuarios falla;
+  - frontend: `/consulta` (filtros en la URL, paginador) y `/consulta/:id` (datos, firmas, liberación e historial); el aviso del registro ofrece "Ver detalle";
+  - E2E: la consulta al final de la firma conjunta (`firma.spec.ts`).
+- **Decisiones de Marco:**
+  - el filtro de fechas es por fecha de curse (solo desde o solo hasta vale) y sin filtros se listan todas;
+  - cada paso muestra nombre y RUT;
+  - el historial es la bitácora completa, incluidas las firmas rechazadas;
+  - la consulta muestra las cuentas completas (*"no es necesario enmascarar"*), lo que corrigió el texto del issue #11; los logs y las bandejas siguen enmascarando.
+- **Revisión:** el revisor aprobó con cambios y 8 hallazgos, todos corregidos con su test. Los dos importantes: el detalle decía "Liberada" en una operación FIRMADA con el cargo en verificación (ahora "Intento de liberación"), y el frontend no validaba el tope de 366 días, lo que dejaba "Reintentar" en bucle. Evidencia: ms-operaciones 214 unitarios + 180 IT, ms-usuarios 88 + 57, BFF 363, frontend 166 y E2E 9/9.
+- **Merge:** 2026-12-16, en `final-project-marco-bello`.
