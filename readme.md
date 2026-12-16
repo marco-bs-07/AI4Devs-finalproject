@@ -2331,3 +2331,20 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
   - la bandeja no filtra por los poderes del usuario: los evalúa el simulador al firmar.
 - **Revisión:** la primera pasada del revisor bloqueó el PR, sobre todo por falta de evidencia: los IT y el E2E no se habían ejecutado porque Docker no estaba disponible. Señaló además dos fallas de RN-14: una caída de la base abortaba el lote entero y el lote no tenía presupuesto de tiempo. La segunda pasada aprobó sin bloqueantes. Se corrigieron 19 de los 21 hallazgos y 2 quedaron justificados. Evidencia: 123 unitarios + 106 IT, BFF 289, frontend 128 y E2E 8/8.
 - **Merge:** 2026-12-15, en `final-project-marco-bello`.
+
+**Pull Request 9 · [#28](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/28) · HU-05: liberación de operaciones en lote con cargo en el core**
+
+- **Qué incluye:**
+  - ms-operaciones: `POST /operaciones/liberaciones` (lote de 1 a 10 con presupuesto de 8 s; cada operación en su propia transacción, con la versión verificada en el `UPDATE`), cargo y reversa contra sim-core-cuentas (read de 3 s), `GET /operaciones/bandeja-liberacion` con los saldos de las cuentas de la empresa activa, y semilla V1001 con 4 operaciones FIRMADAS, una por escenario del core;
+  - BFF: `POST /api/v1/operaciones/liberaciones` y `GET /api/v1/operaciones/bandeja-liberacion`, con `autorizar('LIBERAR')` y un timeout propio de 20 s;
+  - frontend: bandeja `/liberacion` con los saldos como encabezado, confirmación y resultado por operación;
+  - E2E del flujo completo: registro → firma → liberación.
+- **Decisiones de Marco:**
+  - cuando el lote agota su tiempo, las operaciones restantes no se intentan y siguen FIRMADAS;
+  - los saldos de todas las cuentas de la empresa van al inicio del panel, como título, con la etiqueta "Bloqueada";
+  - las fechas se tratan igual que en la firma: las vencidas se ocultan y las de hoy desde las 16:00 se muestran deshabilitadas;
+  - si la reversa falla, la operación queda RECHAZADA con el cargo `EN_PROCESO`; tras un timeout del core el cargo queda siempre `REVERSADO`;
+  - los rechazos que no cambian la operación no dejan evento en el historial;
+  - tras la revisión, el mensaje "Resultado del cargo en verificación, no reintente" cuando el cargo queda `EN_PROCESO`.
+- **Revisión:** el revisor aprobó con cambios y 13 hallazgos. Se corrigieron 7, Marco decidió 2 (entre ellos el mensaje del cargo indeterminado) y 4 quedaron justificados en el PR. El CI destapó que las IT de semillas dependían del orden de ejecución: un `@BeforeEach` redefinido sin su anotación no se ejecutaba. Evidencia: 183 unitarios + 158 IT, BFF 323, frontend 141 y E2E 9/9 (rama de cargo programado).
+- **Merge:** 2026-12-15, en `final-project-marco-bello`.
