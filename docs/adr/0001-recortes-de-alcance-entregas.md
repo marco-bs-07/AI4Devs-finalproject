@@ -34,3 +34,7 @@ HU-08 (caducidad a las 23:30) **sí entra**.
 ## Consecuencias
 - El readme debe reflejar estos recortes (§1.4, §2.4, §2.5, §2.6) antes de la entrega final.
 - Menor garantía frente a la evolución de los contratos entre servicios: se mitiga con stubs revisados en cada PR.
+
+## Adenda (2026-12-16): cierre de la entrega final
+- **Recorte 2, resuelto:** HU-09 queda **fuera** de la entrega final (decisión de Marco). Las operaciones liberadas con fecha futura quedan LIBERADA con el cargo `PENDIENTE`. Si llega su fecha de curse sin cargo, la caducidad de las 23:30 (HU-08) las deja en CADUCADA con el detalle `CARGO_NO_EJECUTADO`, así que no quedan liberadas indefinidamente. El evento `CARGO_PROGRAMADO` queda reservado.
+- La conciliación de cargos tampoco se construye (no tenía HU en estas entregas). Una FIRMADA con el cargo `EN_PROCESO` queda así hasta una conciliación futura (riesgo documentado en HU-05 y HU-08).
