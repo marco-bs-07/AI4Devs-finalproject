@@ -68,6 +68,15 @@ class MsOperacionesApplicationIT {
     }
 
     @Test
+    void v5CreaLaTablaDeShedLockEnSuSchema() {
+        // HU-08: el bloqueo de los jobs; el arranque con ddl-auto validate y el scheduling activo no falla
+        assertThat(flyway.info().applied()).extracting(m -> m.getVersion().getVersion()).contains("5");
+        assertThat(jdbc.queryForList("select column_name from information_schema.columns where table_schema = "
+                + "'operaciones' and table_name = 'shedlock' order by ordinal_position", String.class))
+                .containsExactly("name", "lock_until", "locked_at", "locked_by");
+    }
+
+    @Test
     void sinPerfilLocalNiDemoNoSeCarganLasSemillas() {
         // HU-04 y HU-05: las semillas de operaciones (V1000, V1001) solo van con local/demo
         assertThat(flyway.info().applied()).extracting(m -> m.getVersion().getVersion()).doesNotContain("1000", "1001");

@@ -2,6 +2,8 @@ package cl.bancoaustral.tav.msoperaciones.infrastructure.config;
 
 import cl.bancoaustral.tav.msoperaciones.application.AnularOperacionUseCase;
 import cl.bancoaustral.tav.msoperaciones.application.BandejaFirmaUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.CaducarOperacionesUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.port.out.CaducidadRepositoryPort;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.AnulacionRepositoryPort;
 import cl.bancoaustral.tav.msoperaciones.application.BandejaLiberacionUseCase;
 import cl.bancoaustral.tav.msoperaciones.application.ConsultarOperacionesUseCase;
@@ -66,5 +68,10 @@ public class CasosDeUsoConfig {
     @Bean
     AnularOperacionUseCase anularOperacionUseCase(AnulacionRepositoryPort anulaciones, Clock reloj) {
         return new AnularOperacionUseCase(anulaciones, reloj);
+    }
+
+    @Bean
+    CaducarOperacionesUseCase caducarOperacionesUseCase(CaducidadRepositoryPort caducidades, Clock reloj) {
+        return new CaducarOperacionesUseCase(caducidades, reloj);
     }
 }
