@@ -22,6 +22,17 @@
           <span class="motivo">Motivo: {{ nombreMotivo(op.motivoRechazo) }}</span>
         }
       </p>
+      @if (puedeAnular()) {
+        <button
+          mat-stroked-button
+          type="button"
+          class="anular"
+          [disabled]="anulando()"
+          (click)="anular()"
+        >
+          Anular operación
+        </button>
+      }
 
       <section aria-labelledby="titulo-datos">
         <h2 id="titulo-datos">Datos de la transferencia</h2>

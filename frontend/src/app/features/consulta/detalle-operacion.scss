@@ -60,3 +60,10 @@
     font-style: italic;
   }
 }
+
+/* HU-07: acción destructiva, en el color de error del tema. */
+.anular {
+  margin-bottom: 1rem;
+  --mdc-outlined-button-label-text-color: #b3261e;
+  --mat-button-outlined-label-text-color: #b3261e;
+}
