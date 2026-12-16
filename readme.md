@@ -2578,3 +2578,20 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
   - la consulta muestra las cuentas completas (*"no es necesario enmascarar"*), lo que corrigió el texto del issue #11; los logs y las bandejas siguen enmascarando.
 - **Revisión:** el revisor aprobó con cambios y 8 hallazgos, todos corregidos con su test. Los dos importantes: el detalle decía "Liberada" en una operación FIRMADA con el cargo en verificación (ahora "Intento de liberación"), y el frontend no validaba el tope de 366 días, lo que dejaba "Reintentar" en bucle. Evidencia: ms-operaciones 214 unitarios + 180 IT, ms-usuarios 88 + 57, BFF 363, frontend 166 y E2E 9/9.
 - **Merge:** 2026-12-16, en `final-project-marco-bello`.
+
+**Pull Request 11 · [#33](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/33) · HU-07: anular operación desde el detalle**
+
+- **Qué incluye:**
+  - ms-operaciones: `POST /operaciones/{id}/anulacion`. Anula una operación REGISTRADA, FIRMA_PARCIAL o FIRMADA con el cargo `SIN_CARGO` y la fecha de curse desde hoy, sin corte horario, y deja el evento `ANULACION`. Lo que no se puede anular responde 409 `ESTADO_INVALIDO` con el motivo. Guarda con control de versión y un `UPDATE` defensivo, y ante un conflicto relee una vez;
+  - BFF: `POST /api/v1/operaciones/{id}/anulacion`. Exige `ANULAR` antes de validar el UUID y reenvía el 403, el 404 y el 409;
+  - frontend: botón "Anular operación" en el detalle, con un diálogo de confirmación accesible, un aviso al anular y la recarga del detalle;
+  - E2E: `anulacion.spec.ts` (Ana registra, cancela, anula y ve la anulación en el historial).
+- **Decisiones de Marco:**
+  - el 409 para `ESTADO_INVALIDO` (corrige el 422 del issue #12);
+  - sin motivo;
+  - no se anulan las vencidas;
+  - anula cualquier usuario con `ANULAR`;
+  - una LIBERADA con el cargo PENDIENTE no se anula: *"si el proceso que debe procesar el cargo no se ejecuta, esa operacion va a quedar en estado liberada y al fin del dia será caducada"*, lo que deja una nota para HU-08 en F7;
+  - la anulación se ve solo en el historial.
+- **Revisión:** el revisor aprobó con cambios y 7 hallazgos. Se corrigieron 6: RN-20 y el diagrama de estados con sus condiciones; un IT nuevo en el que una firma gana la carrera y la anulación relee y anula igual; la comprobación del `FIRMA_RECHAZADA` de una firma tardía; `aria-describedby` y el foco del diálogo; un párrafo de §4; y el test del servicio del frontend. El séptimo ya estaba cubierto. Evidencia: ms-operaciones 276 unitarios + 207 IT, BFF 375, frontend 190 y E2E 10/10. El E2E de liberación corrió por la rama de cargo inmediato.
+- **Merge:** 2026-12-16, en `final-project-marco-bello`.
