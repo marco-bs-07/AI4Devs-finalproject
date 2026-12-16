@@ -185,9 +185,9 @@ Los IT hacen avanzar el reloj entre los pasos, para que el orden del historial n
 
 ### Resultado (fase 4, 2026-12-16)
 Todos los criterios del plan quedaron cubiertos y en verde:
-- **ms-operaciones:** 276 unitarios (53 en `OperacionAnulacionTest`, 9 en `AnularOperacionUseCaseTest`) y 206 IT (20 en `AnulacionIT`, 4 en `AnulacionConcurrenciaIT`, más 1 nuevo en `SeguridadOperacionesIT` y 1 en `OpenApiOperacionesIT`).
+- **ms-operaciones:** 276 unitarios (53 en `OperacionAnulacionTest`, 9 en `AnularOperacionUseCaseTest`) y 207 IT (20 en `AnulacionIT`, 5 en `AnulacionConcurrenciaIT`, más 1 nuevo en `SeguridadOperacionesIT` y 1 en `OpenApiOperacionesIT`).
 - **BFF:** 375 tests (`anulacion.test.ts` y el bloque "anulación" de `operacionesClient.test.ts`).
-- **Frontend:** 189 tests (bloque HU-07 de `detalle-operacion.spec.ts` y `hoy-chile.spec.ts`).
+- **Frontend:** 190 tests (bloque HU-07 de `detalle-operacion.spec.ts`, `consulta.service.spec.ts` y `hoy-chile.spec.ts`).
 - **E2E:** 10/10, incluido `anulacion.spec.ts`. La liberación corrió por la rama "cargo inmediato" (16-12-2026, 13:09), con `docker compose down -v` antes.
 
 Desviaciones menores respecto del diseño:

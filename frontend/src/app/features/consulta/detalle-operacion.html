@@ -14,7 +14,7 @@
   }
   @case ('lista') {
     @if (operacion(); as op) {
-      <h1>Operación N° {{ op.numero }}</h1>
+      <h1 #titulo tabindex="-1">Operación N° {{ op.numero }}</h1>
       <p class="estado">
         <span class="etiqueta">{{ nombreEstado(op.estado) }}</span>
         <span>{{ nombreEstadoCargo(op.estadoCargo) }}</span>

@@ -3,10 +3,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   inject,
   input,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
@@ -70,6 +74,10 @@ export class DetalleOperacion {
   private readonly snackBar = inject(MatSnackBar);
   private readonly reloj = inject(RELOJ);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly titulo = viewChild<ElementRef<HTMLElement>>('titulo');
+  /** Tras anular, el botón desaparece: el foco pasa al título recargado para no quedar en el body. */
+  private enfocarTitulo = false;
 
   /** :id de la ruta (withComponentInputBinding). */
   readonly id = input.required<string>();
@@ -118,6 +126,12 @@ export class DetalleOperacion {
         if ('operacion' in r) {
           this.operacion.set(r.operacion);
           this.estado.set('lista');
+          if (this.enfocarTitulo) {
+            this.enfocarTitulo = false;
+            afterNextRender(() => this.titulo()?.nativeElement.focus(), {
+              injector: this.injector,
+            });
+          }
           return;
         }
         if (r.error instanceof HttpErrorResponse && r.error.status === 401) return;
@@ -150,6 +164,7 @@ export class DetalleOperacion {
       .open<ConfirmarAnulacionDialog, DatosConfirmarAnulacion, boolean>(ConfirmarAnulacionDialog, {
         data: datos,
         autoFocus: 'first-tabbable',
+        ariaDescribedBy: 'aviso-anulacion',
       })
       .afterClosed()
       .pipe(
@@ -161,6 +176,7 @@ export class DetalleOperacion {
           this.servicio.anular(op.id).pipe(
             tap(() => {
               this.snackBar.open(`Operación N° ${op.numero} anulada`, 'Cerrar', { duration: 6000 });
+              this.enfocarTitulo = true;
               this.recarga.next();
             }),
             catchError((error: unknown) => {
@@ -185,6 +201,7 @@ export class DetalleOperacion {
       this.snackBar.open(cuerpo.detail ?? 'La operación no se puede anular', 'Cerrar', {
         duration: 6000,
       });
+      this.enfocarTitulo = true;
       this.recarga.next();
       return;
     }

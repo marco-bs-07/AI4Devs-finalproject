@@ -20,7 +20,7 @@ export interface DatosConfirmarAnulacion {
     <h2 mat-dialog-title>¿Anular la operación N° {{ datos.numero }}?</h2>
     <mat-dialog-content>
       <p>{{ datos.nombreBeneficiario }} · {{ monto }}</p>
-      <p>Esta acción no se puede deshacer.</p>
+      <p id="aviso-anulacion">Esta acción no se puede deshacer.</p>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button type="button" [mat-dialog-close]="false">Cancelar</button>

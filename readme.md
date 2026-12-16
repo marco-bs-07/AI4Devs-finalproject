@@ -172,9 +172,9 @@ stateDiagram-v2
     FIRMADA --> LIBERADA : Liberar (cargo OK o cargo programado)
     FIRMADA --> RECHAZADA : Cargo inmediato falla
     LIBERADA --> RECHAZADA : Cargo programado falla
-    REGISTRADA --> ANULADA : Anular
-    FIRMA_PARCIAL --> ANULADA : Anular
-    FIRMADA --> ANULADA : Anular
+    REGISTRADA --> ANULADA : Anular [fecha de curse ≥ hoy]
+    FIRMA_PARCIAL --> ANULADA : Anular [fecha de curse ≥ hoy]
+    FIRMADA --> ANULADA : Anular [SIN_CARGO, fecha de curse ≥ hoy]
     REGISTRADA --> CADUCADA : 23:30 del día de curse
     FIRMA_PARCIAL --> CADUCADA : 23:30 del día de curse
     FIRMADA --> CADUCADA : 23:30 del día de curse
@@ -209,7 +209,7 @@ Junto al estado de la operación se guarda el **estado del cargo** (`SIN_CARGO`,
 | RN-17 | Las operaciones con fecha de curse futura se liberan a cualquier hora; el cargo se ejecuta a las 08:00 del día de curse (HU-09, fuera de esta entrega por ADR-0001). |
 | RN-18 | Si el cargo falla por saldo insuficiente o cuenta bloqueada, la operación queda RECHAZADA. |
 | RN-19 | Si el cargo da timeout, se instruye la reversa y la operación queda RECHAZADA, sin reintento. |
-| RN-20 | Solo se anulan operaciones en REGISTRADA, FIRMA PARCIAL o FIRMADA. |
+| RN-20 | Solo se anulan operaciones en REGISTRADA, FIRMA PARCIAL o FIRMADA, con el cargo `SIN_CARGO` y la fecha de curse desde hoy en Chile (HU-07). |
 | RN-21 | A las 23:30 caducan las operaciones del día no liberadas. |
 | RN-22 | Las operaciones no se pueden editar. |
 
@@ -1215,7 +1215,7 @@ Restricción: `UNIQUE (id_operacion, tipo)`, que garantiza la idempotencia de ca
 
 ## 4. Especificación de la API
 
-Se documentan los tres endpoints principales de la **API pública del BFF** (la que consume el frontend). Los tres están implementados: `POST /operaciones` (HU-03), `POST /operaciones/firmas` (HU-04) y `POST /operaciones/liberaciones` (HU-05). También se documentan la consulta (HU-06) y la anulación (`POST /api/v1/operaciones/{id}/anulacion`, HU-07). También se documentan las bandejas de firma (`GET /api/v1/operaciones/bandeja-firma`, HU-04) y de liberación (`GET /api/v1/operaciones/bandeja-liberacion`, HU-05), cada una con la misma autorización que su acción. Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
+Se documentan los endpoints implementados de la **API pública del BFF** (la que consume el frontend): el registro (`POST /operaciones`, HU-03), la firma (`POST /operaciones/firmas`, HU-04) y la liberación (`POST /operaciones/liberaciones`, HU-05), que son los tres principales; las bandejas de firma (`GET /operaciones/bandeja-firma`, HU-04) y de liberación (`GET /operaciones/bandeja-liberacion`, HU-05), cada una con la misma autorización que su acción; la consulta (`GET /operaciones` y `GET /operaciones/{id}`, HU-06) y la anulación (`POST /operaciones/{id}/anulacion`, HU-07). Cada uno se corresponde 1:1 con el endpoint homónimo de `ms-operaciones`, al que el BFF añade el contexto de usuario y empresa mediante el JWT interno. Los errores siguen el formato **RFC 7807** (`application/problem+json`) con un `codigo` de negocio.
 
 ```yaml
 openapi: 3.0.3

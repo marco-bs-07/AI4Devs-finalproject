@@ -373,6 +373,7 @@ describe('DetalleOperacion · anulación (spec HU-07)', () => {
     ).toBeInTheDocument();
     expect(within(dialogo).getByText('Servicios Andes SpA · $120.000.000')).toBeInTheDocument();
     expect(within(dialogo).getByText('Esta acción no se puede deshacer.')).toBeInTheDocument();
+    expect(dialogo).toHaveAccessibleDescription('Esta acción no se puede deshacer.');
 
     await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }));
 
@@ -428,6 +429,9 @@ describe('DetalleOperacion · anulación (spec HU-07)', () => {
     vista.fixture.detectChanges();
     expect(await screen.findByText('Anulada')).toBeInTheDocument();
     expect(boton()).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Operación N° 1010' })).toHaveFocus(),
+    );
   });
 
   it('E10: un 409 ESTADO_INVALIDO muestra el motivo y recarga', async () => {

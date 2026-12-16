@@ -82,6 +82,7 @@ class AnulacionConcurrenciaIT extends BaseOperacionesIT {
     static volatile Punto enPoderes;
     static volatile Punto antesDeGuardarLiberacion;
     static volatile CyclicBarrier antesDeGuardarAnulacion;
+    static volatile Punto antesDeGuardarAnulacionPunto;
 
     @TestConfiguration
     static class PuntosDeEsperaConfig {
@@ -170,6 +171,11 @@ class AnulacionConcurrenciaIT extends BaseOperacionesIT {
 
                 @Override
                 public void guardar(Anulacion anulacion, int versionLeida) {
+                    Punto p = antesDeGuardarAnulacionPunto;
+                    if (p != null) {
+                        antesDeGuardarAnulacionPunto = null;
+                        p.esperar();
+                    }
                     CyclicBarrier b = antesDeGuardarAnulacion;
                     if (b != null && !yaEspero.get()) {
                         yaEspero.set(true);
@@ -193,6 +199,7 @@ class AnulacionConcurrenciaIT extends BaseOperacionesIT {
         enPoderes = null;
         antesDeGuardarLiberacion = null;
         antesDeGuardarAnulacion = null;
+        antesDeGuardarAnulacionPunto = null;
     }
 
     private ResponseEntity<String> anular(String token, UUID op) {
@@ -275,6 +282,8 @@ class AnulacionConcurrenciaIT extends BaseOperacionesIT {
             punto.alcanzado();
 
             var anulacion = anular(token(ana()), op);
+            // 1 ms basta para ordenar el historial; más agotaría el presupuesto de 2 s de la firma (reloj de negocio)
+            reloj.fijar(AHORA.plusNanos(1_000_000));
             punto.soltar();
 
             assertThat(anulacion.getStatusCode()).as(anulacion.getBody()).isEqualTo(HttpStatus.OK);
@@ -285,6 +294,44 @@ class AnulacionConcurrenciaIT extends BaseOperacionesIT {
             assertThat(jdbc.queryForObject("select count(*) from firma where operacion_id = ?", Integer.class, op))
                     .isZero();
             assertThat(eventos(op, "FIRMA")).isZero();
+            // La firma tardía deja su rechazo en el historial (HU-04), con la operación ya ANULADA y después de ella
+            List<Map<String, Object>> historial = jdbc.queryForList("select evento, estado_anterior, estado_nuevo, "
+                    + "detalle from historial_estado where operacion_id = ? order by ocurrido_en", op);
+            assertThat(historial).hasSize(2);
+            assertThat(historial.get(0)).containsEntry("evento", "ANULACION");
+            assertThat(historial.get(1)).containsEntry("evento", "FIRMA_RECHAZADA")
+                    .containsEntry("estado_anterior", "ANULADA").containsEntry("estado_nuevo", "ANULADA")
+                    .containsEntry("detalle", "ESTADO_INVALIDO");
+        } finally {
+            hilo.shutdownNow();
+        }
+    }
+
+    @Test
+    void e9UnaFirmaGanaLaCarreraYLaAnulacionRelePasaYAnulaConLaFirmaConservada() throws Exception {
+        UUID op = operacion(LOS_ROBLES, 120_000_000L, "REGISTRADA", HOY);
+        poderes("16482937-5", "[]", "FIRMA_PARCIAL", "Directorio");
+        Punto punto = Punto.nuevo();
+        antesDeGuardarAnulacionPunto = punto;
+        String anaToken = token(ana());
+        var hilo = Executors.newSingleThreadExecutor();
+        try {
+            Future<ResponseEntity<String>> anulacion = hilo.submit(() -> anular(anaToken, op));
+            punto.alcanzado(); // la anulación leyó REGISTRADA v0 y va a guardar
+
+            JsonNode firma = json.readTree(firmarLote(token(diego()), op).getBody()).at("/resultados/0");
+            assertThat(firma.get("resultado").asText()).isEqualTo("FIRMA_PARCIAL");
+            reloj.fijar(AHORA.plusMinutes(1));
+            punto.soltar();
+
+            ResponseEntity<String> r = anulacion.get(20, TimeUnit.SECONDS);
+            assertThat(r.getStatusCode()).as(r.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(fila(op)).containsEntry("estado", "ANULADA").containsEntry("version", 2);
+            assertThat(jdbc.queryForObject("select count(*) from firma where operacion_id = ?", Integer.class, op))
+                    .isEqualTo(1);
+            assertThat(jdbc.queryForObject("select estado_anterior from historial_estado where operacion_id = ? "
+                    + "and evento = 'ANULACION'", String.class, op)).isEqualTo("FIRMA_PARCIAL");
+            assertThat(eventos(op, "ANULACION")).isEqualTo(1);
         } finally {
             hilo.shutdownNow();
         }
