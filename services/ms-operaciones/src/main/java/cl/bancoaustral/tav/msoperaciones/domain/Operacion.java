@@ -282,6 +282,44 @@ public final class Operacion {
                 Objects.requireNonNull(usuarioId, "usuarioId"), null, momento));
     }
 
+    /** Detalle del evento CADUCIDAD de una LIBERADA cuyo cargo programado no llegó a ejecutarse (HU-08, P4). */
+    public static final String CARGO_NO_EJECUTADO = "CARGO_NO_EJECUTADO";
+
+    /**
+     * RN-21 (HU-08): caduca con fecha de curse hoy o anterior en Chile (P3), si está REGISTRADA, FIRMA_PARCIAL o
+     * FIRMADA sin cargo, o LIBERADA con el cargo programado sin ejecutar (D5). Una FIRMADA con el cargo EN_PROCESO
+     * no caduca (P2): queda para la conciliación.
+     */
+    public boolean esCaducable(Instant ahora) {
+        if (datos.fechaCurse().valor().isAfter(ahora.atZone(ZONA_CHILE).toLocalDate())) {
+            return false;
+        }
+        boolean sinLiberar = (estado == EstadoOperacion.REGISTRADA || estado == EstadoOperacion.FIRMA_PARCIAL
+                || estado == EstadoOperacion.FIRMADA) && estadoCargo == EstadoCargo.SIN_CARGO;
+        boolean liberadaSinCargo = estado == EstadoOperacion.LIBERADA && estadoCargo == EstadoCargo.PENDIENTE;
+        return sinLiberar || liberadaSinCargo;
+    }
+
+    /**
+     * Caduca la operación (RN-21): CADUCADA, versión + 1 y el evento CADUCIDAD sin usuario (lo genera el job). Con
+     * LIBERADA/PENDIENTE, el cargo pasa a SIN_CARGO (P1) y el evento lleva CARGO_NO_EJECUTADO (P4). Conserva el
+     * grupo y los datos de liberación.
+     *
+     * @throws IllegalStateException si la operación no es caducable
+     */
+    public Caducidad caducar(Instant ahora) {
+        if (!esCaducable(ahora)) {
+            throw new IllegalStateException("La operación " + id + " no es caducable: " + estado + "/" + estadoCargo);
+        }
+        Instant momento = ahora.truncatedTo(ChronoUnit.MICROS);
+        boolean liberada = estado == EstadoOperacion.LIBERADA;
+        var caducada = new Operacion(id, numero, datos, EstadoOperacion.CADUCADA,
+                liberada ? EstadoCargo.SIN_CARGO : estadoCargo, creadoEn, momento, grupoFirmaCompleta, version + 1,
+                motivoRechazo, usuarioLiberacionId, liberadaEn);
+        return new Caducidad(caducada, evento(TipoEvento.CADUCIDAD, EstadoOperacion.CADUCADA, null,
+                liberada ? CARGO_NO_EJECUTADO : null, momento));
+    }
+
     /** Estado como se lee en los mensajes al usuario: "Liberada", "Firma parcial". */
     static String legible(EstadoOperacion estado) {
         String texto = estado.name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
