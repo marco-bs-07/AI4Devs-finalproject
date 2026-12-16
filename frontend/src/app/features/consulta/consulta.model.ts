@@ -89,3 +89,11 @@ export interface OperacionDetalle {
   firmas: FirmaDetalle[];
   historial: EventoHistorial[];
 }
+
+/** Respuesta de la anulación (HU-07): la operación con el estado ANULADA. */
+export interface OperacionAnulada {
+  id: string;
+  numero: number;
+  estado: string;
+  estadoCargo: string;
+}

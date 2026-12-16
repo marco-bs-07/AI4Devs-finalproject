@@ -27,6 +27,11 @@ const soloApoderado: RequestHandler = (_req, res, next) => {
   next();
 };
 
+const noEncontrada = () =>
+  new ProblemaHttp(
+    problema(404, 'OPERACION_NO_ENCONTRADA', 'Operación no encontrada', 'La operación no existe'),
+  );
+
 /**
  * POST /api/v1/operaciones (spec HU-03). El montaje exige sesión; aquí se exige REGISTRAR antes de mirar el
  * cuerpo (403 sin llamar al servicio). La empresa y el usuario salen de la sesión, nunca del cuerpo. Sin PUT,
@@ -99,22 +104,25 @@ export function rutasOperaciones(operaciones: OperacionesClient, usuarios: Usuar
   });
 
   /**
+   * POST /api/v1/operaciones/:id/anulacion (spec HU-07): ANULAR antes que el id (sin ANULAR → 403 aunque el id sea
+   * inválido). Un id que no es UUID es 404 sin llamar al servicio. Sin cuerpo: si llega uno, no se reenvía.
+   */
+  router.post('/:id/anulacion', autorizar('ANULAR'), async (req, res) => {
+    const id = req.params.id!;
+    if (!esUuid(id)) throw noEncontrada();
+    const operacion = await operaciones.anular(contextoDe(res.locals.sesion!), id);
+    req.log.info({ operacionId: operacion.id, numero: operacion.numero }, 'Operación anulada');
+    res.json(operacion);
+  });
+
+  /**
    * GET /api/v1/operaciones/:id (spec HU-06). Va después de las bandejas para no capturarlas. Un id que no es UUID
    * es 404 sin llamar al servicio. Los usuarios se piden en paralelo: si ms-usuarios falla, el detalle se
    * responde igual sin nombres (D2); si falla ms-operaciones, su error manda.
    */
   router.get('/:id', autorizar('CONSULTAR'), async (req, res) => {
     const id = req.params.id!;
-    if (!esUuid(id)) {
-      throw new ProblemaHttp(
-        problema(
-          404,
-          'OPERACION_NO_ENCONTRADA',
-          'Operación no encontrada',
-          'La operación no existe',
-        ),
-      );
-    }
+    if (!esUuid(id)) throw noEncontrada();
     const contexto = contextoDe(res.locals.sesion!);
     const [detalle, nombres] = await Promise.allSettled([
       operaciones.detalle(contexto, id),

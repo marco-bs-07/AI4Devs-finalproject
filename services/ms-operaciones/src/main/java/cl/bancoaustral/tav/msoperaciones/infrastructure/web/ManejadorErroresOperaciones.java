@@ -8,6 +8,7 @@ import cl.bancoaustral.tav.msoperaciones.application.OperacionNoEncontradaExcept
 import cl.bancoaustral.tav.msoperaciones.application.SinFuncionalidadException;
 import cl.bancoaustral.tav.msoperaciones.domain.ErrorDeCampo;
 import cl.bancoaustral.tav.msoperaciones.domain.ErrorNegocioException;
+import cl.bancoaustral.tav.msoperaciones.domain.EstadoInvalidoException;
 import cl.bancoaustral.tav.msoperaciones.domain.ServicioNoDisponibleException;
 import cl.bancoaustral.tav.msoperaciones.domain.SolicitudInvalidaException;
 import java.util.List;
@@ -44,6 +45,12 @@ public class ManejadorErroresOperaciones {
         }
         return responder(new ErrorApi(HttpStatus.UNPROCESSABLE_ENTITY, ex.codigo(), "Regla de negocio no cumplida",
                 ex.getMessage(), campos(errores)));
+    }
+
+    /** HU-07 (D1): el estado de la operación no admite la acción → 409, con el motivo como detail. */
+    @ExceptionHandler(EstadoInvalidoException.class)
+    public ResponseEntity<ProblemDetail> estadoInvalido(EstadoInvalidoException ex) {
+        return responder(new ErrorApi(HttpStatus.CONFLICT, ex.codigo(), "Estado no válido", ex.getMessage()));
     }
 
     @ExceptionHandler(SinFuncionalidadException.class)

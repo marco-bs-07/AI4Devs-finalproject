@@ -14,7 +14,7 @@
   }
   @case ('lista') {
     @if (operacion(); as op) {
-      <h1>Operación N° {{ op.numero }}</h1>
+      <h1 #titulo tabindex="-1">Operación N° {{ op.numero }}</h1>
       <p class="estado">
         <span class="etiqueta">{{ nombreEstado(op.estado) }}</span>
         <span>{{ nombreEstadoCargo(op.estadoCargo) }}</span>
@@ -22,6 +22,17 @@
           <span class="motivo">Motivo: {{ nombreMotivo(op.motivoRechazo) }}</span>
         }
       </p>
+      @if (puedeAnular()) {
+        <button
+          mat-stroked-button
+          type="button"
+          class="anular"
+          [disabled]="anulando()"
+          (click)="anular()"
+        >
+          Anular operación
+        </button>
+      }
 
       <section aria-labelledby="titulo-datos">
         <h2 id="titulo-datos">Datos de la transferencia</h2>

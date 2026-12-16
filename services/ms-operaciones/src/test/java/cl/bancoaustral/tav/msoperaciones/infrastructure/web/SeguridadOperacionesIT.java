@@ -71,4 +71,21 @@ class SeguridadOperacionesIT extends BaseOperacionesIT {
         var r = llamar(HttpMethod.valueOf(metodo), feliz(), token(ana()), null);
         assertThat(r.getStatusCode().value()).isEqualTo(405);
     }
+
+    /** HU-07: la ruta de la anulación también exige el JWT interno de un usuario con empresa activa. */
+    @Test
+    void anulacionSinTokenEs401YConTokenDeServicioEs403() {
+        java.util.UUID op = operacion(1L);
+        String ruta = "/operaciones/" + op + "/anulacion";
+
+        var sinToken = enviar(HttpMethod.POST, ruta, null, null);
+        var deServicio = enviar(HttpMethod.POST, ruta, null, jwt.firmarDeServicio());
+
+        assertThat(sinToken.getStatusCode().value()).isEqualTo(401);
+        assertThat(sinToken.getBody()).contains("\"codigo\":\"TOKEN_INTERNO_INVALIDO\"");
+        assertThat(deServicio.getStatusCode().value()).isEqualTo(403);
+        assertThat(deServicio.getBody()).contains("\"codigo\":\"ACCESO_DENEGADO\"");
+        assertThat(jdbc.queryForObject("select estado from operacion where id = ?", String.class, op))
+                .isEqualTo("REGISTRADA");
+    }
 }

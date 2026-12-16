@@ -318,7 +318,7 @@ export const DETALLE_SERVICIO: DetalleServicio = {
 };
 
 export function operacionesFalso(
-  opciones: { fallo?: Error; detalle?: DetalleServicio | Error } = {},
+  opciones: { fallo?: Error; detalle?: DetalleServicio | Error; anulacion?: Error } = {},
 ) {
   const llamadas: {
     registrar: { contexto: ContextoInterno; cuerpo: RegistroOperacion }[];
@@ -328,7 +328,9 @@ export function operacionesFalso(
     bandejaLiberacion: ContextoInterno[];
     listar: { contexto: ContextoInterno; filtro: FiltroConsulta }[];
     detalle: { contexto: ContextoInterno; id: string }[];
+    anular: { contexto: ContextoInterno; id: string }[];
   } = {
+    anular: [],
     listar: [],
     detalle: [],
     registrar: [],
@@ -409,6 +411,28 @@ export function operacionesFalso(
       const detalle = opciones.detalle ?? opciones.fallo ?? DETALLE_SERVICIO;
       if (detalle instanceof Error) throw detalle;
       return detalle;
+    },
+    async anular(contexto, id) {
+      llamadas.anular.push({ contexto, id });
+      const fallo = opciones.anulacion ?? opciones.fallo;
+      if (fallo) throw fallo;
+      const anulada: Operacion = {
+        id,
+        numero: 1010,
+        cuentaCargo: '0011223344',
+        rutBeneficiario: '76543210-3',
+        nombreBeneficiario: 'Servicios Andes SpA',
+        bancoAbonoCodigo: '102',
+        bancoAbonoNombre: 'Banco Cordillera',
+        cuentaAbono: '987654321',
+        monto: 120_000_000,
+        fechaCurse: '2026-12-15',
+        glosa: null,
+        estado: 'ANULADA',
+        estadoCargo: 'SIN_CARGO',
+        creadoEn: '2026-12-14T09:00:00-03:00',
+      };
+      return anulada;
     },
   };
   return { client, llamadas };

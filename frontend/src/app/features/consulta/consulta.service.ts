@@ -1,9 +1,14 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { FiltroConsulta, OperacionDetalle, PaginaOperaciones } from './consulta.model';
+import type {
+  FiltroConsulta,
+  OperacionAnulada,
+  OperacionDetalle,
+  PaginaOperaciones,
+} from './consulta.model';
 
-/** Listado y detalle de operaciones vía el BFF (spec HU-06). */
+/** Listado, detalle (spec HU-06) y anulación (spec HU-07) de operaciones vía el BFF. */
 @Injectable({ providedIn: 'root' })
 export class ConsultaService {
   private readonly http = inject(HttpClient);
@@ -19,5 +24,13 @@ export class ConsultaService {
 
   detalle(id: string): Observable<OperacionDetalle> {
     return this.http.get<OperacionDetalle>(`/api/v1/operaciones/${encodeURIComponent(id)}`);
+  }
+
+  /** HU-07: sin cuerpo. */
+  anular(id: string): Observable<OperacionAnulada> {
+    return this.http.post<OperacionAnulada>(
+      `/api/v1/operaciones/${encodeURIComponent(id)}/anulacion`,
+      null,
+    );
   }
 }

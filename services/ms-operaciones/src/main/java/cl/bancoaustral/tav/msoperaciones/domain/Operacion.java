@@ -244,6 +244,50 @@ public final class Operacion {
                 usuarioLiberacionId, motivo.name(), momento));
     }
 
+    /** Mensaje de la anulación cuando la operación tiene un cargo iniciado (nota de HU-05). */
+    public static final String CARGO_EN_CURSO = "La operación tiene un cargo en curso";
+
+    /**
+     * Validaciones de la anulación (HU-07, RN-20), en este orden: estado (REGISTRADA, FIRMA_PARCIAL o FIRMADA) →
+     * cargo SIN_CARGO → fecha de curse desde hoy en Chile (D3). No hay corte horario (E6).
+     */
+    public Optional<String> rechazoDeAnulacion(Instant ahora) {
+        if (estado != EstadoOperacion.REGISTRADA && estado != EstadoOperacion.FIRMA_PARCIAL
+                && estado != EstadoOperacion.FIRMADA) {
+            return Optional.of("La operación está " + legible(estado) + " y no se puede anular");
+        }
+        if (estadoCargo != EstadoCargo.SIN_CARGO) {
+            return Optional.of(CARGO_EN_CURSO);
+        }
+        if (datos.fechaCurse().valor().isBefore(ahora.atZone(ZONA_CHILE).toLocalDate())) {
+            return Optional.of(RechazoFirma.FECHA_VENCIDA);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Anula la operación (RN-20): ANULADA, versión + 1 y el evento ANULACION con quién la anuló. Conserva el cargo,
+     * el grupo y los datos de liberación.
+     *
+     * @throws IllegalStateException si la operación no es anulable
+     */
+    public Anulacion anular(UUID usuarioId, Instant ahora) {
+        rechazoDeAnulacion(ahora).ifPresent(motivo -> {
+            throw new IllegalStateException("La operación " + id + " no se puede anular: " + motivo);
+        });
+        Instant momento = ahora.truncatedTo(ChronoUnit.MICROS);
+        var anulada = new Operacion(id, numero, datos, EstadoOperacion.ANULADA, estadoCargo, creadoEn, momento,
+                grupoFirmaCompleta, version + 1, motivoRechazo, usuarioLiberacionId, liberadaEn);
+        return new Anulacion(anulada, evento(TipoEvento.ANULACION, EstadoOperacion.ANULADA,
+                Objects.requireNonNull(usuarioId, "usuarioId"), null, momento));
+    }
+
+    /** Estado como se lee en los mensajes al usuario: "Liberada", "Firma parcial". */
+    static String legible(EstadoOperacion estado) {
+        String texto = estado.name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
+        return Character.toUpperCase(texto.charAt(0)) + texto.substring(1);
+    }
+
     private void exigir(EstadoOperacion estadoEsperado, EstadoCargo cargoEsperado) {
         if (estado != estadoEsperado || estadoCargo != cargoEsperado) {
             throw new IllegalStateException("La operación " + id + " está en " + estado + "/" + estadoCargo

@@ -127,6 +127,8 @@ export interface OperacionesClient {
   listar(contexto: ContextoInterno, filtro: FiltroConsulta): Promise<PaginaOperaciones>;
   /** HU-06: 404 OPERACION_NO_ENCONTRADA si no existe o es de otra empresa. */
   detalle(contexto: ContextoInterno, id: string): Promise<DetalleServicio>;
+  /** HU-07: sin cuerpo. Reenvía 403, 404 OPERACION_NO_ENCONTRADA y 409 ESTADO_INVALIDO con su detail. */
+  anular(contexto: ContextoInterno, id: string): Promise<Operacion>;
 }
 
 const CAMPOS: (keyof Operacion)[] = [
@@ -325,6 +327,15 @@ export function crearOperacionesClient(
     throw noDisponible(`HTTP ${status} ${p?.codigo ?? ''}`.trim());
   };
 
+  /** Como `fallar`, más el 404 OPERACION_NO_ENCONTRADA (detalle, HU-06; anulación, HU-07). */
+  const fallarConsulta = (status: number, datos: unknown): never => {
+    const p = datos as Problema | null;
+    if (status === 404 && p?.codigo === 'OPERACION_NO_ENCONTRADA') {
+      throw new ProblemaHttp(problemaReenviable({ ...p, status: 404 }));
+    }
+    return fallar(status, datos);
+  };
+
   return {
     async registrar(contexto, cuerpo) {
       const { status, datos } = await llamar(contexto, '/operaciones', {
@@ -475,11 +486,31 @@ export function crearOperacionesClient(
           ),
         } as DetalleServicio;
       }
-      const p = datos as Problema | null;
-      if (status === 404 && p?.codigo === 'OPERACION_NO_ENCONTRADA') {
-        throw new ProblemaHttp(problemaReenviable({ ...p, status: 404 }));
+      return fallarConsulta(status, datos);
+    },
+
+    async anular(contexto, id) {
+      const { status, datos } = await llamar(
+        contexto,
+        `/operaciones/${encodeURIComponent(id)}/anulacion`,
+        { method: 'POST' },
+      );
+      if (status === 200) {
+        if (
+          !esObjeto(datos) ||
+          typeof datos.id !== 'string' ||
+          typeof datos.numero !== 'number' ||
+          typeof datos.estado !== 'string'
+        ) {
+          throw noDisponible('HTTP 200 con un cuerpo fuera del contrato');
+        }
+        return solo<Operacion>(datos, CAMPOS);
       }
-      return fallar(status, datos);
+      const p = datos as Problema | null;
+      if (status === 409 && p?.codigo === 'ESTADO_INVALIDO') {
+        throw new ProblemaHttp(problemaReenviable({ ...p, status: 409 }));
+      }
+      return fallarConsulta(status, datos);
     },
   };
 }

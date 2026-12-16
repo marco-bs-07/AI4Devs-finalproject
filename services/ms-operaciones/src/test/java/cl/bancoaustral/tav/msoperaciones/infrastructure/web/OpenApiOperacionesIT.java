@@ -46,4 +46,20 @@ class OpenApiOperacionesIT extends BaseOperacionesIT {
                 .contains("200", "401", "403");
         assertThat(firma.path("parameters").toString()).doesNotContain("ContextoUsuario");
     }
+
+    @Test
+    void documentaLaAnulacionDeHu07() throws Exception {
+        var cabeceras = new HttpHeaders();
+        cabeceras.setBearerAuth(token(ana()));
+        var r = http.exchange("/v3/api-docs", HttpMethod.GET, new HttpEntity<>(cabeceras), String.class);
+
+        var doc = new ObjectMapper().readTree(r.getBody());
+        var anulacion = doc.at("/paths/~1operaciones~1{id}~1anulacion/post");
+        assertThat(anulacion.isMissingNode()).as("ruta documentada").isFalse();
+        assertThat(anulacion.path("responses").fieldNames()).toIterable()
+                .contains("200", "401", "403", "404", "409", "503");
+        assertThat(anulacion.at("/responses/200/content/*~1*/schema/$ref").asText()).endsWith("OperacionResponse");
+        assertThat(anulacion.has("requestBody")).isFalse();
+        assertThat(anulacion.path("parameters").toString()).doesNotContain("ContextoUsuario");
+    }
 }

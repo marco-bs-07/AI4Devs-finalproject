@@ -647,3 +647,105 @@ describe('operacionesClient: consulta (spec HU-06)', () => {
     expect((await rechazo(cliente(url3).detalle(CTX, DETALLE.id))).problema.status).toBe(503);
   });
 });
+
+describe('operacionesClient: anulación (spec HU-07)', () => {
+  const ID = '0e000000-0000-4000-8000-000000000001';
+  const ANULADA = { ...OPERACION, id: ID, estado: 'ANULADA' };
+  const CTX_ANULAR = { ...CTX, funcionalidades: ['ANULAR', 'CONSULTAR'] };
+
+  async function cerrar() {
+    await new Promise<void>((r) => srv!.close(() => r()));
+    srv = undefined;
+  }
+
+  it('hace POST /operaciones/{id}/anulacion sin cuerpo, con el JWT de usuario y el correlation-id', async () => {
+    let pedido: { metodo?: string; ruta?: string; auth?: string; cid?: string; cuerpo?: string } =
+      {};
+    const url = await servidor((req, res) => {
+      let cuerpo = '';
+      req.on('data', (c) => (cuerpo += c));
+      req.on('end', () => {
+        pedido = {
+          metodo: req.method,
+          ruta: req.url,
+          auth: req.headers.authorization,
+          cid: req.headers['x-correlation-id'] as string,
+          cuerpo,
+        };
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ ...ANULADA, version: 3, interno: 'x' }));
+      });
+    });
+
+    const op = await cliente(url).anular(CTX_ANULAR, ID);
+
+    expect(pedido.metodo).toBe('POST');
+    expect(pedido.ruta).toBe(`/operaciones/${ID}/anulacion`);
+    expect(pedido.cuerpo).toBe('');
+    expect(pedido.cid).toBe('cid-12345678');
+    const claims = jwt.verify(pedido.auth!.replace('Bearer ', ''), SECRETO_INTERNO, {
+      audience: 'tav-servicios',
+      issuer: 'tav-bff',
+      clockTimestamp: Math.floor(reloj().getTime() / 1000),
+    }) as jwt.JwtPayload;
+    expect(claims).toMatchObject({ empresaId: 'e-1', funcionalidades: ['ANULAR', 'CONSULTAR'] });
+    expect(op).toEqual(ANULADA);
+    expect(op).not.toHaveProperty('version');
+  });
+
+  it('reenvía 403, 404 OPERACION_NO_ENCONTRADA y 409 ESTADO_INVALIDO con su detail', async () => {
+    const respuestas = [
+      [403, { status: 403, codigo: 'SIN_FUNCIONALIDAD', detail: 'Sin ANULAR' }],
+      [404, { status: 404, codigo: 'OPERACION_NO_ENCONTRADA', detail: 'La operación no existe' }],
+      [
+        409,
+        {
+          status: 409,
+          codigo: 'ESTADO_INVALIDO',
+          detail: 'La operación tiene un cargo en curso',
+          instance: '/interno',
+        },
+      ],
+    ] as const;
+    for (const [status, cuerpo] of respuestas) {
+      const url = await servidor((_req, res) =>
+        res
+          .writeHead(status, { 'Content-Type': 'application/problem+json' })
+          .end(JSON.stringify(cuerpo)),
+      );
+      const e = await rechazo(cliente(url).anular(CTX_ANULAR, ID));
+      expect(e.problema).toMatchObject({ status, codigo: cuerpo.codigo, detail: cuerpo.detail });
+      expect(e.problema).not.toHaveProperty('instance');
+      await cerrar();
+    }
+  });
+
+  it('un 409 o 404 con otro código, un 5xx, un 401 o un cuerpo fuera del contrato → 503', async () => {
+    const respuestas = [
+      [409, '{"status":409,"codigo":"OTRO"}'],
+      [404, '{"codigo":"RECURSO_NO_ENCONTRADO"}'],
+      [500, '{"status":500,"codigo":"ERROR_INTERNO"}'],
+      [401, '{"status":401,"codigo":"TOKEN_INTERNO_INVALIDO"}'],
+      [200, '{"id":"x"}'],
+    ] as const;
+    for (const [status, cuerpo] of respuestas) {
+      const url = await servidor((_req, res) =>
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end(cuerpo),
+      );
+      const e = await rechazo(cliente(url).anular(CTX_ANULAR, ID));
+      expect([status, e.problema.status, e.problema.codigo]).toEqual([
+        status,
+        503,
+        'SERVICIO_NO_DISPONIBLE',
+      ]);
+      await cerrar();
+    }
+  });
+
+  it('timeout → 503', async () => {
+    const url = await servidor(() => undefined);
+    const e = await rechazo(cliente(url, 50).anular(CTX_ANULAR, ID));
+    expect(e.problema).toMatchObject({ status: 503, codigo: 'SERVICIO_NO_DISPONIBLE' });
+  });
+});

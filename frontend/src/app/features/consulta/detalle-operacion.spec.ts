@@ -1,9 +1,16 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  type TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { render, screen, within } from '@testing-library/angular';
-import { DetalleOperacion, describirUsuario } from './detalle-operacion';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/angular';
+import userEvent from '@testing-library/user-event';
+import { SesionService } from '../../core/auth/sesion.service';
+import { RELOJ } from '../../shared/fechas/hoy-chile';
+import { DetalleOperacion, describirUsuario, esAnulable } from './detalle-operacion';
 import type { OperacionDetalle } from './consulta.model';
 
 const ID = '0e000000-0000-4000-8000-000000000001';
@@ -282,5 +289,231 @@ describe('DetalleOperacion (spec HU-06)', () => {
       '/consulta?estado=FIRMADA&pagina=2',
     );
     history.replaceState(null, '');
+  });
+});
+
+describe('DetalleOperacion · anulación (spec HU-07)', () => {
+  // 10:00 del 14-12-2026 en Chile
+  const AHORA = new Date('2026-12-14T13:00:00Z');
+
+  async function conSesion(datos: OperacionDetalle, funcionalidades: string[] = ['ANULAR']) {
+    const vista = await render(DetalleOperacion, {
+      inputs: { id: ID },
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: RELOJ, useValue: () => AHORA },
+        {
+          provide: SesionService,
+          useValue: { tieneFuncionalidad: (f: string) => funcionalidades.includes(f) },
+        },
+      ],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(`/api/v1/operaciones/${ID}`).flush(datos);
+    vista.fixture.detectChanges();
+    return { vista, http, usuario: userEvent.setup() };
+  }
+
+  const boton = () => screen.queryByRole('button', { name: 'Anular operación' });
+  const URL_ANULAR = `/api/v1/operaciones/${ID}/anulacion`;
+
+  /** El diálogo informa el cierre después de su animación: se espera la petición sin consumir otras. */
+  async function esperarPeticion(http: HttpTestingController, url: string): Promise<TestRequest> {
+    let req: TestRequest | undefined;
+    await waitFor(() => {
+      const encontradas = http.match(url);
+      expect(encontradas).toHaveLength(1);
+      req = encontradas[0];
+    });
+    return req!;
+  }
+  const registrada = (extra: Partial<OperacionDetalle> = {}) =>
+    detalle({ estado: 'REGISTRADA', grupoFirmaCompleta: null, firmas: [], ...extra });
+
+  it.each([
+    ['REGISTRADA', 'SIN_CARGO', '2026-12-14', true],
+    ['FIRMA_PARCIAL', 'SIN_CARGO', '2026-12-29', true],
+    ['FIRMADA', 'SIN_CARGO', '2026-12-15', true],
+    ['FIRMADA', 'EN_PROCESO', '2026-12-14', false],
+    ['LIBERADA', 'PENDIENTE', '2026-12-15', false],
+    ['LIBERADA', 'APLICADO', '2026-12-14', false],
+    ['RECHAZADA', 'RECHAZADO', '2026-12-14', false],
+    ['ANULADA', 'SIN_CARGO', '2026-12-14', false],
+    ['CADUCADA', 'SIN_CARGO', '2026-12-14', false],
+    ['REGISTRADA', 'SIN_CARGO', '2026-12-13', false],
+  ])(
+    '%s / %s con fecha %s → botón visible: %s',
+    async (estado, estadoCargo, fechaCurse, visible) => {
+      await conSesion(detalle({ estado, estadoCargo, fechaCurse }));
+      await screen.findByRole('heading', { name: 'Operación N° 1010' });
+      expect(boton() !== null).toBe(visible);
+    },
+  );
+
+  it('esAnulable compara la fecha de curse con hoy en Chile', () => {
+    expect(esAnulable(registrada({ fechaCurse: '2026-12-14' }), '2026-12-14')).toBe(true);
+    expect(esAnulable(registrada({ fechaCurse: '2026-12-13' }), '2026-12-14')).toBe(false);
+  });
+
+  it('E7: sin ANULAR no aparece el botón', async () => {
+    await conSesion(registrada(), ['CONSULTAR']);
+    await screen.findByRole('heading', { name: 'Operación N° 1010' });
+    expect(boton()).not.toBeInTheDocument();
+  });
+
+  it('E10: el diálogo muestra el número, el beneficiario, el monto y el aviso; cancelar no llama a la API', async () => {
+    const { http, usuario } = await conSesion(registrada());
+
+    await usuario.click(boton()!);
+    const dialogo = await screen.findByRole('dialog');
+    expect(
+      within(dialogo).getByRole('heading', { name: '¿Anular la operación N° 1010?' }),
+    ).toBeInTheDocument();
+    expect(within(dialogo).getByText('Servicios Andes SpA · $120.000.000')).toBeInTheDocument();
+    expect(within(dialogo).getByText('Esta acción no se puede deshacer.')).toBeInTheDocument();
+    expect(dialogo).toHaveAccessibleDescription('Esta acción no se puede deshacer.');
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(boton()).toBeEnabled());
+    http.expectNone(URL_ANULAR);
+  });
+
+  it('E10: Esc cierra el diálogo sin anular', async () => {
+    const { http, usuario } = await conSesion(registrada());
+
+    await usuario.click(boton()!);
+    const dialogo = await screen.findByRole('dialog');
+    // El overlay de CDK escucha keydown en el documento y compara keyCode (27)
+    fireEvent.keyDown(dialogo, { key: 'Escape', code: 'Escape', keyCode: 27 });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(boton()).toBeEnabled());
+    http.expectNone(URL_ANULAR);
+  });
+
+  it('E10: un clic fuera del diálogo (en el fondo) cierra sin anular', async () => {
+    const { http, usuario } = await conSesion(registrada());
+
+    await usuario.click(boton()!);
+    await screen.findByRole('dialog');
+    const fondo = document.querySelector('.cdk-overlay-backdrop') as HTMLElement;
+    fireEvent.click(fondo);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(boton()).toBeEnabled());
+    http.expectNone(URL_ANULAR);
+  });
+
+  it('E10: confirmar anula, avisa "Operación N° 1010 anulada" y recarga el detalle sin el botón', async () => {
+    const { http, usuario, vista } = await conSesion(registrada());
+
+    await usuario.click(boton()!);
+    await usuario.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Anular' }),
+    );
+
+    const req = await esperarPeticion(http, URL_ANULAR);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toBeNull();
+    expect(boton()).toBeDisabled(); // petición en curso
+    req.flush({ id: ID, numero: 1010, estado: 'ANULADA', estadoCargo: 'SIN_CARGO' });
+
+    expect(await screen.findByText('Operación N° 1010 anulada')).toBeInTheDocument();
+    (await esperarPeticion(http, `/api/v1/operaciones/${ID}`)).flush(
+      registrada({ estado: 'ANULADA' }),
+    );
+    vista.fixture.detectChanges();
+    expect(await screen.findByText('Anulada')).toBeInTheDocument();
+    expect(boton()).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Operación N° 1010' })).toHaveFocus(),
+    );
+  });
+
+  it('E10: un 409 ESTADO_INVALIDO muestra el motivo y recarga', async () => {
+    const { http, usuario } = await conSesion(registrada());
+
+    await usuario.click(boton()!);
+    await usuario.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Anular' }),
+    );
+    (await esperarPeticion(http, URL_ANULAR)).flush(
+      { codigo: 'ESTADO_INVALIDO', detail: 'La operación está Liberada y no se puede anular' },
+      { status: 409, statusText: 'Conflict' },
+    );
+
+    expect(
+      await screen.findByText('La operación está Liberada y no se puede anular'),
+    ).toBeInTheDocument();
+    await esperarPeticion(http, `/api/v1/operaciones/${ID}`);
+  });
+
+  it.each([403, 404, 503])('E10: un %i muestra el error genérico y no recarga', async (status) => {
+    const { http, usuario } = await conSesion(registrada());
+
+    await usuario.click(boton()!);
+    await usuario.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Anular' }),
+    );
+    (await esperarPeticion(http, URL_ANULAR)).flush({ codigo: 'X' }, { status, statusText: 'x' });
+
+    expect(
+      await screen.findByText('No se pudo anular la operación. Intente nuevamente.'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(boton()).toBeEnabled());
+    http.expectNone(`/api/v1/operaciones/${ID}`);
+  });
+
+  it('E10: un 401 no muestra mensajes (lo maneja el interceptor)', async () => {
+    const { http, usuario } = await conSesion(registrada());
+
+    await usuario.click(boton()!);
+    await usuario.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Anular' }),
+    );
+    (await esperarPeticion(http, URL_ANULAR)).flush(
+      { codigo: 'NO_AUTENTICADO' },
+      { status: 401, statusText: 'x' },
+    );
+
+    await waitFor(() => expect(boton()).toBeEnabled());
+    expect(screen.queryByText(/No se pudo anular/)).not.toBeInTheDocument();
+  });
+
+  it('el historial muestra la anulación y el motivo ESTADO_INVALIDO de una firma tardía', async () => {
+    await conSesion(
+      registrada({
+        estado: 'ANULADA',
+        historial: [
+          {
+            estadoAnterior: 'REGISTRADA',
+            estadoNuevo: 'ANULADA',
+            evento: 'ANULACION',
+            usuario: ANA,
+            detalle: null,
+            ocurridoEn: '2026-12-14T09:05:00-03:00',
+          },
+          {
+            estadoAnterior: 'ANULADA',
+            estadoNuevo: 'ANULADA',
+            evento: 'FIRMA_RECHAZADA',
+            usuario: CARLA,
+            detalle: 'ESTADO_INVALIDO',
+            ocurridoEn: '2026-12-14T09:06:00-03:00',
+          },
+        ],
+      }),
+    );
+    const historial = within(screen.getByRole('region', { name: 'Historial' })).getAllByRole(
+      'listitem',
+    );
+    expect(historial[0]).toHaveTextContent('Anulación');
+    expect(historial[0]).toHaveTextContent('Registrada → Anulada');
+    expect(historial[0]).toHaveTextContent('Ana Delegada (12.345.678-5)');
+    expect(historial[1]).toHaveTextContent('Estado no válido');
   });
 });

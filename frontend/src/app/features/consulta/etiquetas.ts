@@ -39,6 +39,8 @@ const MOTIVOS: Record<string, string> = {
   MONTO_EXCEDIDO: 'Monto excedido para sus poderes',
   FIRMA_DUPLICADA: 'Firma duplicada',
   CARGO_PENDIENTE: 'Cargo programado',
+  /** HU-07: una firma sobre una operación ya anulada queda en el historial con este detalle. */
+  ESTADO_INVALIDO: 'Estado no válido',
 };
 
 const texto = (tabla: Record<string, string>) => (codigo: string | null | undefined) =>
