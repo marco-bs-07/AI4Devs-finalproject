@@ -20,6 +20,11 @@ public class RelojDePrueba extends Clock {
         this.ahora = enChile.atZone(CHILE).toInstant();
     }
 
+    /** Un instante exacto: para las horas ambiguas del cambio de hora (HU-08). */
+    public void fijar(Instant instante) {
+        this.ahora = instante;
+    }
+
     @Override
     public ZoneId getZone() {
         return CHILE;

@@ -110,7 +110,8 @@ class CaducidadIT extends BaseOperacionesIT {
 
         assertThat(fila(liberada)).containsEntry("estado", "CADUCADA").containsEntry("estado_cargo", "SIN_CARGO")
                 .containsEntry("usuario_liberacion_id", CARLA).containsEntry("grupo_firma_completa", "Gerencia General");
-        assertThat(fila(liberada).get("liberada_en")).isNotNull();
+        assertThat(((java.sql.Timestamp) fila(liberada).get("liberada_en")).toInstant())
+                .isEqualTo(java.time.Instant.parse("2026-12-12T14:00:00Z"));
         assertThat(eventosCaducidad(liberada)).singleElement()
                 .satisfies(e -> assertThat(e).containsEntry("estado_anterior", "LIBERADA")
                         .containsEntry("detalle", "CARGO_NO_EJECUTADO"));
@@ -144,18 +145,25 @@ class CaducidadIT extends BaseOperacionesIT {
     }
 
     @Test
-    void e5UnaSegundaCorridaNoCaducaNadaNiAgregaEventos(CapturedOutput salida) {
-        op("REGISTRADA", "SIN_CARGO", HOY);
-        op("LIBERADA", "PENDIENTE", HOY);
+    void e5LasDosCorridasDeLas2330RepetidasEnAbrilCaducanUnaSolaVez(CapturedOutput salida) {
+        // 2027-04-04 a las 00:00 los relojes vuelven a las 23:00 del 3: las 23:30 del 3 ocurren a las 02:30Z (-03)
+        // y a las 03:30Z (-04). Las dos corridas tienen el mismo "hoy" (el 3) y la segunda no hace nada.
+        LocalDate tres = LocalDate.of(2027, 4, 3);
+        UUID registrada = op("REGISTRADA", "SIN_CARGO", tres);
+        UUID liberada = op("LIBERADA", "PENDIENTE", tres);
+        UUID delCuatro = op("REGISTRADA", "SIN_CARGO", tres.plusDays(1));
+        reloj.fijar(java.time.Instant.parse("2027-04-04T02:30:00Z"));
         job.ejecutar();
         assertThat(eventos()).isEqualTo(2);
 
-        // El cambio de hora de abril repite las 23:30 una hora después: el bloqueo de la primera ya venció
-        liberarBloqueo();
-        reloj.fijar(HOY.atTime(23, 30).plusHours(1));
+        liberarBloqueo(); // una hora después el bloqueo de la primera ya venció
+        reloj.fijar(java.time.Instant.parse("2027-04-04T03:30:00Z"));
         job.ejecutar();
 
         assertThat(eventos()).isEqualTo(2);
+        assertThat(fila(registrada)).containsEntry("estado", "CADUCADA").containsEntry("version", 4);
+        assertThat(fila(liberada)).containsEntry("estado", "CADUCADA");
+        assertThat(fila(delCuatro)).containsEntry("estado", "REGISTRADA");
         assertThat(salida.getOut()).contains("Caducidad terminada: 0 caducadas, 0 omitidas por concurrencia, "
                 + "0 fallidas");
     }
@@ -194,7 +202,7 @@ class CaducidadIT extends BaseOperacionesIT {
     void updateDefensivoMismaVersionPeroEstadoNoCaducableNoActualizaNiInsertaEvento() {
         UUID id = op("REGISTRADA", "SIN_CARGO", HOY);
         var adaptador = new cl.bancoaustral.tav.msoperaciones.infrastructure.persistence.CaducidadRepositoryAdapter(
-                jdbc, java.time.Duration.ofSeconds(1));
+                jdbc, java.time.Duration.ofSeconds(1), java.time.Duration.ofSeconds(10));
         var leida = adaptador.buscar(id).orElseThrow();
         var caducidad = leida.caducar(clock.instant());
         // Otra acción la anuló sin subir la versión (caso de defensa en profundidad)

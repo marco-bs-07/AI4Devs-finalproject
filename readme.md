@@ -495,7 +495,7 @@ flowchart TB
 
     subgraph Core["Microservicios de negocio (Spring Boot 3.5 / Java 25)"]
         USR["ms-usuarios<br/>identidad, empresas, perfiles, TOTP"]
-        OPE["ms-operaciones<br/>registro, firma, liberación, anulación,<br/>jobs de caducidad y cargo programado"]
+        OPE["ms-operaciones<br/>registro, firma, liberación, anulación,<br/>job de caducidad"]
     end
 
     subgraph Transversales["Servicios transversales (reutilizables)"]
@@ -785,7 +785,14 @@ flowchart LR
 - **Configuración:** variables en `.env` (no versionado; se versiona `.env.example`) y perfiles Spring `local`, `demo` y `test`.
 - **Red:** solo el frontend publica un puerto en el host. El resto de servicios solo es accesible dentro de la red `tav-net`.
 - **Persistencia:** volumen `pgdata`. `docker compose down -v` reinicia los datos y las semillas se vuelven a cargar.
-- **Procesos programados:** ms-operaciones corre la caducidad a las 23:30 de Chile (`tav.caducidad.cron`, por defecto `0 30 23 * * *`, zona `America/Santiago`; `tav.caducidad.habilitada` la apaga). ShedLock guarda el bloqueo en `operaciones.shedlock` con la hora de la base, así que con varias réplicas corre una sola vez. El cron se puede adelantar solo para una demo: antes de las 16:00 caducaría operaciones de hoy que todavía se podían firmar o liberar.
+- **Procesos programados:** ms-operaciones corre la caducidad a las 23:30 de Chile (`tav.caducidad.cron`, por defecto `0 30 23 * * *`, zona `America/Santiago`; `tav.jobs.habilitados=false` apaga todos los jobs del servicio). ShedLock guarda el bloqueo en `operaciones.shedlock` con la hora de la base, así que con varias réplicas corre una sola vez. La lectura de candidatas tiene su propio `statement_timeout` (`tav.caducidad.timeout-candidatas`, 10 s), porque recorre todas las fechas hasta hoy.
+- **Demo de la caducidad sin esperar a las 23:30:** `docker-compose.yml` no cambia el cron. Para verla, se levanta una instancia extra de ms-operaciones con el cron cada minuto; la del compose sigue a las 23:30 y ShedLock evita que corran a la vez:
+  ```bash
+  docker compose run -d --rm --no-deps -e TAV_CADUCIDAD_CRON='0 * * * * *' --name tav-caducidad-demo ms-operaciones
+  docker logs -f tav-caducidad-demo   # "Caducidad terminada: N caducadas, ..." al minuto siguiente
+  docker stop tav-caducidad-demo && docker compose down -v && docker compose up -d   # restaura la semilla
+  ```
+  Caduca las operaciones de hoy de la semilla aunque sean antes de las 16:00, que en producción todavía se podrían firmar o liberar: sirve solo para la demo.
 - **Integración continua (GitHub Actions):** en cada push o pull request:
   1. Build, tests unitarios y de integración (Testcontainers) de cada servicio (matriz por servicio).
   2. Lint, tests y build del BFF y del frontend.

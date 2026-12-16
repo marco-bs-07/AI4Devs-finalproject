@@ -75,10 +75,14 @@ tav:
     # Evaluación de la firma (HU-04)
     poderes:
       url: ${SIM_FIRMAS_PODERES_URL:http://sim-firmas-poderes:8085}
+  jobs:
+    # Apaga todos los @Scheduled del servicio (los IT lo hacen y llaman a los jobs a mano)
+    habilitados: true
   caducidad:
     # Job de las 23:30 de Chile (HU-08, RN-21). El cron se puede adelantar solo para una demo (S4, P5).
-    habilitada: true
     cron: "0 30 23 * * *"
+    # statement_timeout de la lectura de candidatas: recorre todas las fechas hasta hoy (P3), más que 1 s
+    timeout-candidatas: 10s
   seguridad:
     jwt-interno:
       # Secreto compartido con el BFF (ADR-0003). Sin él, el servicio no arranca.

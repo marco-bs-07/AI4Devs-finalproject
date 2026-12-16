@@ -233,13 +233,18 @@ class CaducarOperacionesUseCaseTest {
     }
 
     @Test
-    void e5IdempotenciaUnaSegundaCorridaNoCaducaNada() {
-        repo.agregar(EstadoOperacion.REGISTRADA, EstadoCargo.SIN_CARGO, HOY);
-        repo.agregar(EstadoOperacion.LIBERADA, EstadoCargo.PENDIENTE, HOY);
-        assertThat(useCase.ejecutar()).isEqualTo(new ResultadoCaducidad(2, 0, 0));
+    void e5IdempotenciaLas2330RepetidasDeAbrilNoCaducanDosVeces() {
+        LocalDate tres = LocalDate.of(2027, 4, 3);
+        repo.agregar(EstadoOperacion.REGISTRADA, EstadoCargo.SIN_CARGO, tres);
+        repo.agregar(EstadoOperacion.LIBERADA, EstadoCargo.PENDIENTE, tres);
+        var delCuatro = repo.agregar(EstadoOperacion.REGISTRADA, EstadoCargo.SIN_CARGO, tres.plusDays(1));
+        var primera = new CaducarOperacionesUseCase(repo, Clock.fixed(Instant.parse("2027-04-04T02:30:00Z"), CHILE));
+        assertThat(primera.ejecutar()).isEqualTo(new ResultadoCaducidad(2, 1, 0));
 
-        var segunda = new CaducarOperacionesUseCase(repo, Clock.fixed(A_LAS_2330.plusSeconds(3600), CHILE));
-        assertThat(segunda.ejecutar()).isEqualTo(new ResultadoCaducidad(0, 2, 0));
+        var segunda = new CaducarOperacionesUseCase(repo, Clock.fixed(Instant.parse("2027-04-04T03:30:00Z"), CHILE));
+        assertThat(segunda.ejecutar()).isEqualTo(new ResultadoCaducidad(0, 3, 0));
+        assertThat(repo.hoyPedido).isEqualTo(tres);
         assertThat(repo.eventos).hasSize(2);
+        assertThat(repo.operaciones.get(delCuatro.id()).estado()).isEqualTo(EstadoOperacion.REGISTRADA);
     }
 }

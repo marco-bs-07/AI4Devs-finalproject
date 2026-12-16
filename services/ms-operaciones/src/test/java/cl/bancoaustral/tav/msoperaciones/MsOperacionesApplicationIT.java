@@ -76,6 +76,21 @@ class MsOperacionesApplicationIT {
                 .containsExactly("name", "lock_until", "locked_at", "locked_by");
     }
 
+    @Autowired
+    org.springframework.scheduling.config.ScheduledTaskHolder tareas;
+
+    @Test
+    void elJobDeCaducidadQuedaProgramadoALas2330DeChile() {
+        // HU-08, E5: sin tav.jobs.habilitados=false, Spring programa el job de verdad (no solo la anotación)
+        assertThat(tareas.getScheduledTasks()).extracting(t -> t.getTask())
+                .filteredOn(t -> t instanceof org.springframework.scheduling.config.CronTask)
+                .map(t -> (org.springframework.scheduling.config.CronTask) t)
+                .anySatisfy(t -> {
+                    assertThat(t.getExpression()).isEqualTo("0 30 23 * * *");
+                    assertThat(t.toString()).contains("CaducidadJob.ejecutar");
+                });
+    }
+
     @Test
     void sinPerfilLocalNiDemoNoSeCarganLasSemillas() {
         // HU-04 y HU-05: las semillas de operaciones (V1000, V1001) solo van con local/demo

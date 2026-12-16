@@ -100,7 +100,7 @@ Característica: Caducidad automática a las 23:30 (HU-08)
     - `@SchedulerLock(name = "caducidad", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")`;
     - llama al caso de uso y registra el resumen con `LOG.info`. Si el caso de uso lanza (por ejemplo, falla `candidatas`), registra `LOG.error` y no propaga.
   - `ShedLockConfig` (siempre activa): `@EnableSchedulerLock(defaultLockAtMostFor = "PT10M")` y `LockProvider` `JdbcTemplateLockProvider` con `usingDbTime()` y la tabla `operaciones.shedlock`.
-  - `SchedulingConfig`: `@EnableScheduling`, condicionada a `tav.caducidad.habilitada` (por defecto true). Los IT la desactivan y llaman al job **a través del proxy de Spring**, así que el `@SchedulerLock` sí se aplica. Antes de cada IT se vacía `shedlock`, para que `lockAtLeastFor` no se salte la segunda llamada.
+  - `SchedulingConfig`: `@EnableScheduling`, condicionada a `tav.jobs.habilitados` (por defecto true; apaga todos los jobs del servicio). Los IT la desactivan y llaman al job **a través del proxy de Spring**, así que el `@SchedulerLock` sí se aplica. Antes de cada IT se vence el bloqueo de `shedlock`, para que `lockAtLeastFor` no se salte la segunda llamada.
   - `V5__shedlock.sql`: `CREATE TABLE shedlock (name VARCHAR(64) PRIMARY KEY, lock_until TIMESTAMPTZ NOT NULL, locked_at TIMESTAMPTZ NOT NULL, locked_by VARCHAR(255) NOT NULL)`. No modifica datos (ADR-0004).
   - Sin cambios en los CHECK: `CADUCADA` y `CADUCIDAD` ya existen (V2, V3).
 - **Logs:** resumen con los tres contadores; por operación, solo el id y el número.
@@ -181,3 +181,8 @@ Aprobada por Marco el 2026-12-16, con las recomendaciones de P1 a P6 (más P5: e
 - ShedLock **6.11.0**: la rama 7.x exige Spring 7 / Boot 4.
 - Los IT no borran la fila de `shedlock` entre tests: ShedLock recuerda que ya la insertó y desde entonces solo intenta un `UPDATE`, así que se vence su `lock_until`.
 - `CronExpression` de Spring dispara **dos veces** las 23:30 del cambio de hora de abril (-03 y -04). La segunda corrida no encuentra candidatas (idempotencia, `CaducidadIT`).
+
+**Cambios por la revisión adversarial**
+- La propiedad que apaga el scheduling se llama `tav.jobs.habilitados` (apaga todos los jobs, no solo la caducidad).
+- La lectura de candidatas usa su propio `statement_timeout` (`tav.caducidad.timeout-candidatas`, 10 s): no tiene límite inferior de fecha (P3) y con años de historia superaría 1 s todos los días.
+- El readme §2.4 documenta cómo ver la caducidad en una demo sin esperar a las 23:30 (instancia extra con `TAV_CADUCIDAD_CRON`).

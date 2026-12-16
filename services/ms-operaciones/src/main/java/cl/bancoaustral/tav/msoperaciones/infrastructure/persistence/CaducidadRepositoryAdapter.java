@@ -29,18 +29,22 @@ public class CaducidadRepositoryAdapter implements CaducidadRepositoryPort {
 
     private final JdbcTemplate jdbc;
     private final long timeoutSentenciaMs;
+    private final long timeoutCandidatasMs;
 
     public CaducidadRepositoryAdapter(JdbcTemplate jdbc,
-            @Value("${tav.registro.timeout-sentencia:1s}") Duration timeoutSentencia) {
+            @Value("${tav.registro.timeout-sentencia:1s}") Duration timeoutSentencia,
+            @Value("${tav.caducidad.timeout-candidatas:10s}") Duration timeoutCandidatas) {
         this.jdbc = jdbc;
         this.timeoutSentenciaMs = timeoutSentencia.toMillis();
+        this.timeoutCandidatasMs = timeoutCandidatas.toMillis();
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<UUID> candidatas(LocalDate hoy) {
         return OperacionJdbc.ejecutar("leer las candidatas de la caducidad", () -> {
-            topeDeSentencia();
+            // Sin límite inferior de fecha (P3): con el historial creciendo, la lectura tarda más que 1 s
+            jdbc.execute("SET LOCAL statement_timeout = " + timeoutCandidatasMs);
             return jdbc.queryForList("SELECT id FROM operacion WHERE fecha_curse <= ? AND " + CADUCABLE
                     + " ORDER BY fecha_curse, numero", UUID.class, hoy);
         });

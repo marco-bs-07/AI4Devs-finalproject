@@ -7,12 +7,14 @@ import cl.bancoaustral.tav.msoperaciones.application.port.out.AnulacionRepositor
 import cl.bancoaustral.tav.msoperaciones.application.port.out.CaducidadRepositoryPort;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.CargoPort;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.LiberacionRepositoryPort;
+import cl.bancoaustral.tav.msoperaciones.application.port.out.PoderesPort;
 import cl.bancoaustral.tav.msoperaciones.domain.Anulacion;
 import cl.bancoaustral.tav.msoperaciones.domain.Caducidad;
 import cl.bancoaustral.tav.msoperaciones.domain.Liberacion;
 import cl.bancoaustral.tav.msoperaciones.domain.Operacion;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.client.CargoRestAdapter;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.client.LlamadaRemota;
+import cl.bancoaustral.tav.msoperaciones.infrastructure.client.PoderesRestAdapter;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.persistence.AnulacionRepositoryAdapter;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.persistence.CaducidadRepositoryAdapter;
 import cl.bancoaustral.tav.msoperaciones.infrastructure.persistence.LiberacionRepositoryAdapter;
@@ -83,6 +85,7 @@ class CaducidadConcurrenciaIT extends BaseOperacionesIT {
     static volatile Punto enCargo;
     static volatile Punto antesDeGuardarLiberacion;
     static volatile Punto antesDeGuardarAnulacion;
+    static volatile Punto enPoderes;
 
     static void pasar(Punto p) {
         if (p != null) {
@@ -138,6 +141,22 @@ class CaducidadConcurrenciaIT extends BaseOperacionesIT {
                 public ResultadoReversa reversar(UUID idOperacion) {
                     return real.reversar(idOperacion);
                 }
+            };
+        }
+
+        @Bean
+        @Primary
+        PoderesPort poderesConPunto(@Value("${tav.servicios.poderes.url}") String url, ObjectMapper json) {
+            var fabrica = new SimpleClientHttpRequestFactory();
+            fabrica.setConnectTimeout(Duration.ofSeconds(1));
+            fabrica.setReadTimeout(Duration.ofSeconds(2));
+            var real = new PoderesRestAdapter(new LlamadaRemota("sim-firmas-poderes",
+                    RestClient.builder().baseUrl(url).requestFactory(fabrica).build(), json));
+            return (cuenta, monto, rut, previos) -> {
+                Punto p = enPoderes;
+                enPoderes = null;
+                pasar(p);
+                return real.evaluarFirma(cuenta, monto, rut, previos);
             };
         }
 
@@ -200,6 +219,7 @@ class CaducidadConcurrenciaIT extends BaseOperacionesIT {
         enCargo = null;
         antesDeGuardarLiberacion = null;
         antesDeGuardarAnulacion = null;
+        enPoderes = null;
     }
 
     private Map<String, Object> fila(UUID op) {
@@ -342,6 +362,33 @@ class CaducidadConcurrenciaIT extends BaseOperacionesIT {
             assertThat(resultado.get("codigoError").asText()).isEqualTo("ESTADO_INVALIDO");
             assertThat(fila(op)).containsEntry("estado", "CADUCADA").containsEntry("estado_cargo", "SIN_CARGO");
             assertThat(llamadasACargos()).isZero();
+        } finally {
+            hilo.shutdownNow();
+        }
+    }
+
+    @Test
+    void e7SiLaCaducidadGanaLaFirmaRespondeEstadoInvalidoSinCrearLaFirma() throws Exception {
+        UUID op = operacion(LOS_ROBLES, 30_000_000L, "REGISTRADA", HOY); // cron adelantado: 10:15
+        poderes("15975346-8", "[]", "FIRMA_COMPLETA", "Gerencia General");
+        Punto punto = Punto.nuevo();
+        enPoderes = punto;
+        String carlaToken = token(carla());
+        var hilo = Executors.newSingleThreadExecutor();
+        try {
+            Future<ResponseEntity<String>> firma = hilo.submit(() -> firmarLote(carlaToken, op));
+            punto.alcanzado(); // la firma leyó REGISTRADA v0 y evalúa poderes
+
+            job.ejecutar();
+            punto.soltar();
+
+            JsonNode resultado = json.readTree(firma.get(20, TimeUnit.SECONDS).getBody()).at("/resultados/0");
+            assertThat(resultado.get("resultado").asText()).isEqualTo("RECHAZADA");
+            assertThat(resultado.get("codigoError").asText()).isEqualTo("ESTADO_INVALIDO");
+            assertThat(fila(op)).containsEntry("estado", "CADUCADA").containsEntry("version", 1);
+            assertThat(jdbc.queryForObject("select count(*) from firma where operacion_id = ?", Integer.class, op))
+                    .isZero();
+            assertThat(eventos(op, "FIRMA")).isZero();
         } finally {
             hilo.shutdownNow();
         }
