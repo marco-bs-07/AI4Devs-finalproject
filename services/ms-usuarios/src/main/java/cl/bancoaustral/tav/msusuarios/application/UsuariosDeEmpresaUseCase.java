@@ -1,11 +1,13 @@
 package cl.bancoaustral.tav.msusuarios.application;
 
 import cl.bancoaustral.tav.msusuarios.application.port.out.UsuarioRepositoryPort;
+import cl.bancoaustral.tav.msusuarios.domain.AccesoDenegadoException;
 import cl.bancoaustral.tav.msusuarios.domain.UsuarioDeEmpresa;
 import java.text.Collator;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -25,7 +27,15 @@ public class UsuariosDeEmpresaUseCase {
         this.usuarios = usuarios;
     }
 
-    public List<UsuarioDeEmpresa> ejecutar(UUID empresaId) {
+    /**
+     * Expone RUT y nombres de los colegas: solo para un solicitante cuya empresa activa sea {@code empresaId} y que
+     * tenga CONSULTAR (también lo valida el BFF).
+     */
+    public List<UsuarioDeEmpresa> ejecutar(UUID empresaId, UUID empresaActiva, Set<String> funcionalidades) {
+        if (empresaId == null || !empresaId.equals(empresaActiva)
+                || funcionalidades == null || !funcionalidades.contains(FUNCIONALIDAD)) {
+            throw new AccesoDenegadoException("Solo los usuarios con CONSULTAR en la empresa activa");
+        }
         return usuarios.usuariosDeEmpresa(empresaId).stream().sorted(POR_NOMBRE).toList();
     }
 

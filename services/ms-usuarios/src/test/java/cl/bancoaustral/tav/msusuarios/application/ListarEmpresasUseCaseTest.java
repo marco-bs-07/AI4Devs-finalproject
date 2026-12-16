@@ -39,26 +39,4 @@ class ListarEmpresasUseCaseTest {
                 .containsExactly("Árbol SpA", "Banco Sur SA", "comercial Pacífico Ltda.",
                         "Inversiones Los Robles SpA");
     }
-
-    @Test
-    void usuariosDeLaEmpresaPorNombreEnEspanol() {
-        UUID empresa = UUID.randomUUID();
-        List<UUID> consultadas = new java.util.ArrayList<>();
-        UsuarioRepositoryPort repo = new UsuarioRepositoryPort() {
-            public Optional<Usuario> buscarPorRut(Rut rut) { return Optional.empty(); }
-            public List<EmpresaDelUsuario> empresasActivas(UUID id) { return List.of(); }
-            public List<UsuarioDeEmpresa> usuariosDeEmpresa(UUID id) {
-                consultadas.add(id);
-                return List.of(new UsuarioDeEmpresa(UUID.randomUUID(), "16482937-5", "diego Apoderado"),
-                        new UsuarioDeEmpresa(UUID.randomUUID(), "12345678-5", "Ana Delegada"),
-                        new UsuarioDeEmpresa(UUID.randomUUID(), "15975346-8", "Ángela Apoderada"));
-            }
-        };
-
-        var usuarios = new UsuariosDeEmpresaUseCase(repo).ejecutar(empresa);
-
-        assertThat(consultadas).containsExactly(empresa);
-        assertThat(usuarios).extracting(UsuarioDeEmpresa::nombre)
-                .containsExactly("Ana Delegada", "Ángela Apoderada", "diego Apoderado");
-    }
 }

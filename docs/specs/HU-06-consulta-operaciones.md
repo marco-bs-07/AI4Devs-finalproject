@@ -91,7 +91,7 @@ Característica: Consulta de operaciones (HU-06)
 - **Persistencia:** `ConsultaRepositoryAdapter` con JDBC y `OperacionJdbc` (ADR-0005), transacción de solo lectura con `statement_timeout` de 1 s. Un timeout de la base → 503 `SERVICIO_NO_DISPONIBLE`.
   - Listado: `WHERE empresa_id = ? [AND estado = ?] [AND fecha_curse BETWEEN ? AND ?] ORDER BY numero DESC LIMIT ? OFFSET ?`, más un `count(*)` con el mismo filtro. Usa `idx_operacion_empresa_estado`.
   - Detalle: la operación filtrada por `id` **y** `empresa_id`; sus firmas por `firmado_en`; su historial por `ocurrido_en`, con el `REGISTRO` siempre primero y después por `id`. Las semillas insertan el registro y la firma con el mismo `now()`, y los ids son aleatorios: sin el desempate, el orden cambiaría entre lecturas.
-  - El listado y el `count` van en la misma transacción de solo lectura.
+  - El listado y el `count` van en la misma transacción de solo lectura con `REPEATABLE_READ`, para que el total y la página vean el mismo snapshot (revisión adversarial, hallazgo 5).
 - **Web:** `ConsultaController`:
   - `GET /operaciones` lee los parámetros como texto y los valida en el dominio, para devolver todos los errores por campo juntos;
   - `GET /operaciones/{id}`: un id que no es UUID → 404 `OPERACION_NO_ENCONTRADA` (no se distingue de uno inexistente).
@@ -103,7 +103,7 @@ Característica: Consulta de operaciones (HU-06)
 - Exige que el `empresaId` del JWT interno sea el del path y que tenga `CONSULTAR` (403 `ACCESO_DENEGADO`): expone el RUT y el nombre de los colegas, así que se valida en las dos capas. El token de servicio no sirve (fail-closed, ADR-0003). Responde solo `id`, `rut` y `nombre`.
 
 ### bff
-- `GET /api/v1/operaciones`: valida la query con zod (`estado` del enum, un solo valor: repetido → 400; `desde`/`hasta` `yyyy-MM-dd` y fecha real; `pagina`/`tamano` enteros) → 400 `SOLICITUD_INVALIDA` con `errores[]`. Reenvía solo los parámetros conocidos.
+- `GET /api/v1/operaciones`: valida la query con una validación manual en `domain/consulta.ts` (mismas reglas que ms-operaciones; zod no aporta para una query de strings sueltos) (`estado` del enum, un solo valor: repetido → 400; `desde`/`hasta` `yyyy-MM-dd` y fecha real; `pagina`/`tamano` enteros) → 400 `SOLICITUD_INVALIDA` con `errores[]`. Reenvía solo los parámetros conocidos.
 - `GET /api/v1/operaciones/:id`: `:id` con formato UUID, si no → 404 `OPERACION_NO_ENCONTRADA` sin llamar al servicio. Pide el detalle y, en paralelo, los usuarios de la empresa (D2). Agrega a cada `usuarioId` un objeto `{id, rut, nombre}`. Si ms-usuarios falla (timeout, 5xx, 403) o un usuario no está en la lista, el detalle se responde igual, con `nombre: null` (degradación, no 503); en las firmas el RUT sale de `rutFirmante`. Los eventos sin usuario (jobs) no se buscan y quedan con `usuario: null`. Si falla ms-operaciones → 503.
 - Ambas con `autorizar('CONSULTAR')`; delegado o apoderado. El `:id` se declara después de `/bandeja-firma` y `/bandeja-liberacion`.
 - `POST /api/v1/operaciones` reenvía `Location: /api/v1/operaciones/{id}`.
@@ -194,29 +194,29 @@ En ms-operaciones los campos `usuario*` son solo `usuarioRegistroId`, `usuarioLi
 Código de error nuevo en la tabla del readme: `OPERACION_NO_ENCONTRADA` también como **404** (hoy solo "por operación"). `RANGO_INVALIDO` ya existe en `errores[]` para los catálogos.
 
 ## Plan de tests
-| Criterio / regla | Nivel | Test |
-|---|---|---|
-| Validación del filtro (rango, tamaño, página) | unit | `FiltroConsultaTest` |
-| RN-07 en el servicio (sin CONSULTAR → 403) | unit + integ | `ConsultarOperacionesUseCaseTest`, `ConsultaIT` |
-| E1 · solo la empresa activa, orden por número desc | integ | `ConsultaIT` |
-| E2 / E3 · filtros por estado y fechas (bordes incluidos) | integ | `ConsultaIT` |
-| E4 · rango inválido y parámetros mal formados | integ + bff | `ConsultaIT`, `bff/test/consulta.test.ts` |
-| Paginación (totales, página fuera de rango → contenido vacío) | integ | `ConsultaIT` |
-| E5 · detalle con firmas, grupo e historial ordenado | integ | `ConsultaIT` (operación firmada por Carla y Diego) |
-| E6 · otra empresa, inexistente o id no UUID → 404 | integ + bff | `ConsultaIT`, `consulta.test.ts` |
-| E8 · detalle de una liberada / rechazada por el core | integ | `ConsultaIT` |
-| Timeout de la base → 503 | integ | `ConsultaIT` (un `LOCK TABLE operacion IN ACCESS EXCLUSIVE MODE` desde otra conexión hace saltar el `statement_timeout` de 1 s) |
-| E9 · cargo PENDIENTE y EN_PROCESO en el detalle | integ + unit | `ConsultaIT`, `detalle-operacion.spec.ts` |
-| E10 · RN-22: el GET no cambia `version` ni `actualizado_en` | integ | `ConsultaIT` |
-| Historial con dos eventos del mismo instante → REGISTRO primero, orden estable | integ | `ConsultaIT` |
-| Rutas: `/bandeja-firma` y `/bandeja-liberacion` no las captura `{id}`; id no UUID → 404 en el servicio | integ + bff | `ConsultaIT`, `consulta.test.ts` |
-| Aislamiento: otra empresa no aparece ni suma en el total; usuario con otra empresa activa (Elena en Pacífico) | integ | `ConsultaIT` |
-| `Location` en el registro | integ + bff | `RegistroOperacionIT`, `operaciones.test.ts` |
-| D2 · usuarios de la empresa: incluye inactivos, solo `id`/`rut`/`nombre`; 401 sin token, 403 con token de servicio, con otra empresa o sin CONSULTAR | integ | `UsuariosEmpresaIT` (ms-usuarios) |
-| BFF: autorización (401/403), validación zod, enriquecimiento con nombres, degradación si ms-usuarios falla, 503 | bff | `consulta.test.ts`, `usuariosClient.test.ts`, `operacionesClient.test.ts` |
-| Frontend: filtros en la query string, tabla con cuentas completas, paginador, detalle, 404 | unit | `consulta-operaciones.spec.ts`, `detalle-operacion.spec.ts` |
-| E7 · menú sin "Consultar" | unit | `menu.spec.ts` (ya existe; se verifica) |
-| E2E: al final de la firma conjunta (Carla + Diego), Ana consulta, filtra por FIRMADA, busca la operación **por número** y abre el detalle | e2e | `frontend/e2e/firma.spec.ts` (se extiende: un spec nuevo que firme otra vez con Carla y Diego competiría por el mismo paso TOTP con los de firma y liberación) |
+| Criterio / regla | Nivel | Test | Resultado |
+|---|---|---|---|
+| Validación del filtro (rango, tamaño, página) | unit | `FiltroConsultaTest` | ✅ |
+| RN-07 en el servicio (sin CONSULTAR → 403) | unit + integ | `ConsultarOperacionesUseCaseTest`, `ConsultaIT` | ✅ |
+| E1 · solo la empresa activa, orden por número desc | integ | `ConsultaIT` | ✅ |
+| E2 / E3 · filtros por estado y fechas (bordes incluidos) | integ | `ConsultaIT` | ✅ |
+| E4 · rango inválido y parámetros mal formados | integ + bff | `ConsultaIT`, `bff/test/consulta.test.ts` | ✅ |
+| Paginación (totales, página fuera de rango → contenido vacío) | integ | `ConsultaIT` | ✅ |
+| E5 · detalle con firmas, grupo e historial ordenado | integ | `ConsultaIT` (operación firmada por Carla y Diego) | ✅ |
+| E6 · otra empresa, inexistente o id no UUID → 404 | integ + bff | `ConsultaIT`, `consulta.test.ts` | ✅ |
+| E8 · detalle de una liberada / rechazada por el core | integ | `ConsultaIT` | ✅ |
+| Timeout de la base → 503 | integ | `ConsultaIT` (un `LOCK TABLE operacion IN ACCESS EXCLUSIVE MODE` desde otra conexión hace saltar el `statement_timeout` de 1 s) | ✅ |
+| E9 · cargo PENDIENTE y EN_PROCESO en el detalle (también FIRMADA/EN_PROCESO por cargo inconsistente: "Intento de liberación", nunca "Liberada") | integ + unit | `ConsultaIT`, `detalle-operacion.spec.ts` | ✅ |
+| E10 · RN-22: el GET no cambia `version` ni `actualizado_en` | integ | `ConsultaIT` | ✅ |
+| Historial con dos eventos del mismo instante → REGISTRO primero, orden estable | integ | `ConsultaIT` | ✅ |
+| Rutas: `/bandeja-firma` y `/bandeja-liberacion` no las captura `{id}`; id no UUID → 404 en el servicio | integ + bff | `ConsultaIT`, `consulta.test.ts` | ✅ |
+| Aislamiento: otra empresa no aparece ni suma en el total; usuario con otra empresa activa (Elena en Pacífico) | integ | `ConsultaIT` | ✅ |
+| `Location` en el registro | integ + bff | `RegistrarOperacionIT`, `operaciones.test.ts` | ✅ |
+| D2 · usuarios de la empresa: incluye inactivos, solo `id`/`rut`/`nombre`; 401 sin token, 403 con token de servicio, con otra empresa o sin CONSULTAR | integ | `UsuariosControllerIT` y `UsuariosDeEmpresaUseCaseTest` (ms-usuarios; la regla vive en el caso de uso) | ✅ |
+| BFF: autorización (401/403), validación del filtro, enriquecimiento con nombres, degradación si ms-usuarios falla, 503 | bff | `consulta.test.ts`, `usuariosClient.test.ts`, `operacionesClient.test.ts` | ✅ |
+| Frontend: filtros en la query string (rango > 366 días descartado o con error en el formulario), Buscar siempre vuelve a consultar, tabla con cuentas completas, paginador, detalle, 404 (también al reintentar) | unit | `consulta-operaciones.spec.ts`, `detalle-operacion.spec.ts` | ✅ |
+| E7 · menú sin "Consultar" | unit | `menu.spec.ts` (ya existe; se verifica) | ✅ |
+| E2E: al final de la firma conjunta (Carla + Diego), Ana consulta, filtra por FIRMADA, busca la operación **por número** y abre el detalle | e2e | `frontend/e2e/firma.spec.ts` (se extiende: un spec nuevo que firme otra vez con Carla y Diego competiría por el mismo paso TOTP con los de firma y liberación) | ✅ |
 
 ## Tickets
 1. TAV-BE-11a · ms-operaciones: dominio y casos de uso (`FiltroConsulta`, `Pagina`, `ConsultarOperacionesUseCase`) con puertos en memoria.

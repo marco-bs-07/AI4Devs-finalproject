@@ -282,4 +282,11 @@ describe('GET /api/v1/operaciones/:id (spec HU-06)', () => {
     expect((await get('/bandeja-liberacion')).status).toBe(200);
     expect(operaciones.llamadas.detalle).toHaveLength(0);
   });
+
+  it('la bandeja de firma tampoco la captura el detalle', async () => {
+    const { get, operaciones } = await sesionDe(ELENA_FIRMA.rut);
+
+    expect((await get('/bandeja-firma')).status).toBe(200);
+    expect(operaciones.llamadas.detalle).toHaveLength(0);
+  });
 });

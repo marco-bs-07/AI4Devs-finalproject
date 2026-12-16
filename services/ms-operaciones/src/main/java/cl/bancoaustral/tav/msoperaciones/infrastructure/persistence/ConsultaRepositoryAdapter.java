@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -31,8 +32,12 @@ public class ConsultaRepositoryAdapter implements ConsultaRepositoryPort {
         this.timeoutSentenciaMs = timeoutSentencia.toMillis();
     }
 
+    /**
+     * El conteo y la página se leen con REPEATABLE_READ: con READ COMMITTED cada sentencia ve su propio snapshot y una
+     * operación registrada entre las dos dejaría el total inconsistente con la página.
+     */
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Pagina<Operacion> listar(UUID empresaId, FiltroConsulta filtro) {
         return OperacionJdbc.ejecutar("listar las operaciones", () -> {
             topeDeSentencia();

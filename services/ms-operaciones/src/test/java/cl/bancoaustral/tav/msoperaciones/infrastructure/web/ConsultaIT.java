@@ -352,6 +352,22 @@ class ConsultaIT extends BaseOperacionesIT {
     }
 
     @Test
+    void e9FirmadaConCargoEnProcesoMuestraQuienIntentoLiberarSinEventoDeLiberacion() throws Exception {
+        // Cargo inconsistente del core: la operación queda FIRMADA / EN_PROCESO con el intento registrado (HU-05).
+        UUID id = firmada("0011223344", 1L, HOY);
+        jdbc.update("update operacion set estado_cargo = 'EN_PROCESO', usuario_liberacion_id = ?, liberada_en = now()"
+                + " where id = ?", ANA, id);
+
+        JsonNode d = detalleOk(ana(), id);
+
+        assertThat(d.get("estado").asText()).isEqualTo("FIRMADA");
+        assertThat(d.get("estadoCargo").asText()).isEqualTo("EN_PROCESO");
+        assertThat(d.get("usuarioLiberacionId").asText()).isEqualTo(ANA.toString());
+        assertThat(d.get("motivoRechazo").isNull()).isTrue();
+        assertThat(d.get("historial").findValuesAsText("evento")).doesNotContain("LIBERACION");
+    }
+
+    @Test
     void e10ConsultarNoModificaLaOperacion() throws Exception {
         UUID id = firmadaPorDirectorio();
         Map<String, Object> antes = jdbc.queryForMap("select version, actualizado_en from operacion where id = ?", id);

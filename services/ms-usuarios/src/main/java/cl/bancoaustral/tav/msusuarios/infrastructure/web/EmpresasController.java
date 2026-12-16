@@ -3,6 +3,7 @@ package cl.bancoaustral.tav.msusuarios.infrastructure.web;
 import cl.bancoaustral.tav.comun.errores.ErrorApi;
 import cl.bancoaustral.tav.comun.seguridad.ContextoUsuario;
 import cl.bancoaustral.tav.msusuarios.application.UsuariosDeEmpresaUseCase;
+import cl.bancoaustral.tav.msusuarios.domain.AccesoDenegadoException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import java.util.List;
@@ -31,12 +32,12 @@ public class EmpresasController {
     @GetMapping("/{empresaId}/usuarios")
     public List<UsuarioEmpresaResponse> usuarios(@PathVariable UUID empresaId,
             @Parameter(hidden = true) ContextoUsuario contexto) {
-        if (!empresaId.equals(contexto.empresaId())
-                || !contexto.funcionalidades().contains(UsuariosDeEmpresaUseCase.FUNCIONALIDAD)) {
-            throw ErrorApi.accesoDenegado("Solo los usuarios con CONSULTAR en la empresa activa");
+        try {
+            return usuariosDeEmpresa.ejecutar(empresaId, contexto.empresaId(), contexto.funcionalidades()).stream()
+                    .map(u -> new UsuarioEmpresaResponse(u.id(), u.rut(), u.nombre()))
+                    .toList();
+        } catch (AccesoDenegadoException e) {
+            throw ErrorApi.accesoDenegado(e.getMessage());
         }
-        return usuariosDeEmpresa.ejecutar(empresaId).stream()
-                .map(u -> new UsuarioEmpresaResponse(u.id(), u.rut(), u.nombre()))
-                .toList();
     }
 }
