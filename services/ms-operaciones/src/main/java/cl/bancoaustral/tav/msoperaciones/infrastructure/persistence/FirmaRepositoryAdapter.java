@@ -5,10 +5,6 @@ import cl.bancoaustral.tav.msoperaciones.domain.EventoHistorial;
 import cl.bancoaustral.tav.msoperaciones.domain.Firma;
 import cl.bancoaustral.tav.msoperaciones.domain.FirmaAceptada;
 import cl.bancoaustral.tav.msoperaciones.domain.Operacion;
-import cl.bancoaustral.tav.msoperaciones.domain.Rut;
-import cl.bancoaustral.tav.msoperaciones.domain.TipoFirma;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -53,7 +49,7 @@ public class FirmaRepositoryAdapter implements FirmaRepositoryPort {
             List<Firma> firmas = jdbc.query("""
                     SELECT id, operacion_id, usuario_id, rut_firmante, resultado, grupo_completado, firmado_en
                     FROM firma WHERE operacion_id = ? ORDER BY firmado_en, id
-                    """, FirmaRepositoryAdapter::firma, operacionId);
+                    """, OperacionJdbc::firma, operacionId);
             return Optional.of(new OperacionConFirmas(operaciones.getFirst(), firmas));
         });
     }
@@ -116,12 +112,5 @@ public class FirmaRepositoryAdapter implements FirmaRepositoryPort {
     /** Tope por sentencia solo para esta transacción (SET LOCAL), como en el registro (HU-03). */
     private void topeDeSentencia() {
         jdbc.execute("SET LOCAL statement_timeout = " + timeoutSentenciaMs);
-    }
-
-    private static Firma firma(ResultSet rs, int fila) throws SQLException {
-        return new Firma(rs.getObject("id", UUID.class), rs.getObject("operacion_id", UUID.class),
-                rs.getObject("usuario_id", UUID.class), new Rut(rs.getString("rut_firmante")),
-                TipoFirma.valueOf(rs.getString("resultado")), rs.getString("grupo_completado"),
-                OperacionJdbc.instante(rs, "firmado_en"));
     }
 }

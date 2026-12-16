@@ -58,8 +58,9 @@ class RegistrarOperacionIT extends BaseOperacionesIT {
         var r = llamar(HttpMethod.POST, feliz(), token(ana()), "cid-registro-0001");
 
         assertThat(r.getStatusCode().value()).as(r.getBody()).isEqualTo(201);
-        assertThat(r.getHeaders().getLocation()).as("sin Location hasta HU-06").isNull();
         JsonNode op = leer(r);
+        // HU-06: el 201 indica dónde consultar la operación
+        assertThat(r.getHeaders().getLocation()).hasToString("/operaciones/" + op.path("id").asText());
         assertThat(op.path("numero").asLong()).isGreaterThanOrEqualTo(1000);
         assertThat(op.path("estado").asText()).isEqualTo("REGISTRADA");
         assertThat(op.path("estadoCargo").asText()).isEqualTo("SIN_CARGO");

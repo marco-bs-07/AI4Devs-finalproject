@@ -2,6 +2,8 @@ package cl.bancoaustral.tav.msoperaciones.infrastructure.config;
 
 import cl.bancoaustral.tav.msoperaciones.application.BandejaFirmaUseCase;
 import cl.bancoaustral.tav.msoperaciones.application.BandejaLiberacionUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.ConsultarOperacionesUseCase;
+import cl.bancoaustral.tav.msoperaciones.application.port.out.ConsultaRepositoryPort;
 import cl.bancoaustral.tav.msoperaciones.application.LiberarLoteUseCase;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.CargoPort;
 import cl.bancoaustral.tav.msoperaciones.application.port.out.LiberacionRepositoryPort;
@@ -46,6 +48,11 @@ public class CasosDeUsoConfig {
     LiberarLoteUseCase liberarLoteUseCase(LiberacionRepositoryPort liberaciones, CargoPort core, Clock reloj,
             @Value("${tav.liberacion.presupuesto:8s}") Duration presupuesto) {
         return new LiberarLoteUseCase(liberaciones, core, reloj, java.time.InstantSource.system(), presupuesto);
+    }
+
+    @Bean
+    ConsultarOperacionesUseCase consultarOperacionesUseCase(ConsultaRepositoryPort consultas) {
+        return new ConsultarOperacionesUseCase(consultas);
     }
 
     @Bean

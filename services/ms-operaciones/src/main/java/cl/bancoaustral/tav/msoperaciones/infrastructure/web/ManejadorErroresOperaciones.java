@@ -4,6 +4,7 @@ import cl.bancoaustral.tav.comun.errores.ErrorApi;
 import cl.bancoaustral.tav.comun.errores.ErrorCampo;
 import cl.bancoaustral.tav.comun.errores.Problemas;
 import cl.bancoaustral.tav.msoperaciones.application.LoteInvalidoException;
+import cl.bancoaustral.tav.msoperaciones.application.OperacionNoEncontradaException;
 import cl.bancoaustral.tav.msoperaciones.application.SinFuncionalidadException;
 import cl.bancoaustral.tav.msoperaciones.domain.ErrorDeCampo;
 import cl.bancoaustral.tav.msoperaciones.domain.ErrorNegocioException;
@@ -49,6 +50,13 @@ public class ManejadorErroresOperaciones {
     public ResponseEntity<ProblemDetail> sinFuncionalidad(SinFuncionalidadException ex) {
         return responder(new ErrorApi(HttpStatus.FORBIDDEN, "SIN_FUNCIONALIDAD", "Sin funcionalidad",
                 ex.getMessage()));
+    }
+
+    /** HU-06: la operación no existe o es de otra empresa (no se distinguen). */
+    @ExceptionHandler(OperacionNoEncontradaException.class)
+    public ResponseEntity<ProblemDetail> noEncontrada(OperacionNoEncontradaException ex) {
+        return responder(new ErrorApi(HttpStatus.NOT_FOUND, "OPERACION_NO_ENCONTRADA", "Operación no encontrada",
+                "La operación no existe"));
     }
 
     /** HU-04: lote vacío, de más de 10, con repetidas o mal formado. */
