@@ -438,3 +438,16 @@ una operacion no puede quedar registrada con fecha de curse pasada, eso lo debe 
 
 **Resultado:** vía la skill `implementar-hu`, la spec agregó dos rechazos locales que no llaman al simulador de poderes: la fecha de curse vencida (`ESTADO_INVALIDO`, "La fecha de curse ya pasó") y la fecha de hoy desde las 16:00 (`CORTE_HORARIO`). Las dos operaciones también se ocultan en la bandeja de firma.
 **Criterio humano:** el asistente preguntó qué hacer con estos casos porque el job de caducidad (HU-08) todavía no existe. Marco fijó la regla desde el negocio: no tiene sentido firmar lo que ya no se podrá liberar. En la misma ronda decidió ocultar en la bandeja las operaciones que el usuario ya firmó (el readme proponía mostrarlas marcadas), registrar en el historial **todos** los rechazos (el ticket TAV-BE-04 solo registraba dos) y aprobó los textos de resultado. En la revisión adversarial, el revisor propuso filtrar la bandeja por los poderes del usuario. Marco lo descartó (*"sobre el hallazgo #15, esta bien el comportamiento"*): los poderes los evalúa el simulador al firmar.
+
+#### 8.2 Revisión adversarial (antes de cada PR)
+
+Antes de abrir cada PR, el agente `revisor-adversarial` revisa el diff contra la spec, el readme y los `CLAUDE.md`. El asistente corrige los hallazgos técnicos y justifica por escrito los que no aplican. Los que tocan el negocio (lo que ve el usuario, el dinero) se los plantea a Marco.
+
+**Prompt 1:** HU-05 (liberación): el mensaje cuando no se sabe si el cargo se aplicó.
+
+```text
+el mensaje "Resultado del cargo en verificacion, no reintente" me parece correcto.
+```
+
+**Resultado:** vía la skill `implementar-hu`, el `revisor-adversarial` aprobó el PR #28 con cambios y 13 hallazgos. Dos de ellos (2 y 6) señalaban mensajes engañosos en los casos en que el cargo queda indeterminado (`EN_PROCESO`). Si el cargo se aplicó pero no se pudo guardar, o el core respondió un cargo inconsistente, la pantalla decía "intente nuevamente", aunque la operación ya no vuelve a la bandeja y el dinero puede estar cargado. Si la reversa fallaba, decía "se instruyó su reversa", como si no hubiera habido cargo. El asistente dejó los mensajes de la spec y propuso uno propio. Con la respuesta de Marco, ms-operaciones usa "Resultado del cargo en verificación, no reintente" en esos tres casos, sin cambiar el código de rechazo. El 404 conserva "intente nuevamente", porque esa operación sí vuelve a la bandeja.
+**Criterio humano:** el asistente no cambió por su cuenta un texto ya aprobado en la puerta 1: lo trató como una decisión de negocio. Marco eligió cambiarlo en el mismo PR, antes del merge, en lugar de dejarlo como riesgo documentado, y aprobó el texto propuesto. Ese mismo PR fija otras decisiones de la puerta 1 que salieron de él. Por ejemplo, los saldos de todas las cuentas van como encabezado del panel (*"al inicio del panel, como si fuese un titulo, ahi se deben mostrar los saldos por cada cuenta de cargo."*). Las demás decisiones están en el readme §7 (PR 9).
