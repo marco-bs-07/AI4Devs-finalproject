@@ -10,7 +10,7 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
-import { catchError, map, of, switchMap, tap } from 'rxjs';
+import { Subject, catchError, map, merge, of, switchMap, tap } from 'rxjs';
 import { formatearRut } from '../../shared/pipes/rut.pipe';
 import { formatearFecha, formatearMonto } from '../firma/bandeja-firma';
 import type { OperacionDetalle, UsuarioRef } from './consulta.model';
@@ -65,8 +65,11 @@ export class DetalleOperacion {
   protected readonly nombreMotivo = nombreMotivo;
   protected readonly usuario = describirUsuario;
 
+  /** Reintento: vuelve a pedir el mismo id por el mismo camino que la carga inicial (mismo manejo de 404/401). */
+  private readonly recarga = new Subject<void>();
+
   constructor() {
-    toObservable(this.id)
+    merge(toObservable(this.id), this.recarga.pipe(map(() => this.id())))
       .pipe(
         tap(() => this.estado.set('cargando')),
         switchMap((id) =>
@@ -93,14 +96,7 @@ export class DetalleOperacion {
   }
 
   protected reintentar(): void {
-    this.estado.set('cargando');
-    this.servicio.detalle(this.id()).subscribe({
-      next: (operacion) => {
-        this.operacion.set(operacion);
-        this.estado.set('lista');
-      },
-      error: () => this.estado.set('error'),
-    });
+    this.recarga.next();
   }
 }
 

@@ -83,6 +83,18 @@ describe('filtroDesdeQuery (spec HU-06)', () => {
       filtroDesdeQuery(convertToParamMap({ desde: '2026-12-31', hasta: '2026-12-01' })),
     ).toEqual({});
   });
+
+  it('un rango de más de 366 días se descarta; 366 exactos se aceptan', () => {
+    expect(
+      filtroDesdeQuery(convertToParamMap({ desde: '2025-01-01', hasta: '2026-12-31' })),
+    ).toEqual({});
+    expect(
+      filtroDesdeQuery(convertToParamMap({ desde: '2024-01-01', hasta: '2024-12-31' })),
+    ).toEqual({ desde: '2024-01-01', hasta: '2024-12-31' });
+    expect(
+      filtroDesdeQuery(convertToParamMap({ desde: '2024-01-01', hasta: '2025-01-01' })),
+    ).toEqual({});
+  });
 });
 
 describe('ConsultaOperaciones (spec HU-06)', () => {
@@ -132,8 +144,23 @@ describe('ConsultaOperaciones (spec HU-06)', () => {
       [],
       expect.objectContaining({
         queryParams: { estado: 'FIRMADA', desde: '2026-12-01', hasta: '2026-12-31' },
+        onSameUrlNavigation: 'reload',
       }),
     );
+  });
+
+  it('un rango de más de 366 días muestra el error y deshabilita Buscar', async () => {
+    const { http, usuario } = await renderizar();
+    http.expectOne((r) => r.url === '/api/v1/operaciones').flush(pagina([]));
+
+    await usuario.type(screen.getByLabelText('Curse desde'), '01-01-2025');
+    await usuario.type(screen.getByLabelText('Curse hasta'), '31-12-2026');
+    await usuario.tab();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El rango de fechas no puede superar 366 días',
+    );
+    expect(screen.getByRole('button', { name: 'Buscar' })).toBeDisabled();
   });
 
   it('un rango invertido muestra el error y deshabilita Buscar', async () => {

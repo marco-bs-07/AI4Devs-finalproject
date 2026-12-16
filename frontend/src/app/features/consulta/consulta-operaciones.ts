@@ -34,6 +34,24 @@ import { nombreEstado } from './etiquetas';
 
 export const TAMANOS = [10, 20, 50] as const;
 const TAMANO_POR_DEFECTO = 20;
+/** Rango máximo de fechas de curse, ambos extremos incluidos (igual que el BFF y ms-operaciones). */
+export const RANGO_MAXIMO_DIAS = 366;
+
+/** Días entre dos fechas 'yyyy-MM-dd' contando ambos extremos; negativo si desde > hasta. */
+function diasIncluidos(desde: string, hasta: string): number {
+  const utc = (iso: string) => {
+    const [a, m, d] = iso.split('-').map(Number);
+    return Date.UTC(a, m - 1, d);
+  };
+  return Math.round((utc(hasta) - utc(desde)) / 86_400_000) + 1;
+}
+
+/** Error del rango: 'rango' si desde > hasta, 'rangoExcedido' si supera RANGO_MAXIMO_DIAS. */
+function errorDeRango(desde: string, hasta: string): 'rango' | 'rangoExcedido' | null {
+  const dias = diasIncluidos(desde, hasta);
+  if (dias < 1) return 'rango';
+  return dias > RANGO_MAXIMO_DIAS ? 'rangoExcedido' : null;
+}
 
 /**
  * Filtro desde la query string. Un valor manipulado o inválido se descarta (se usa el valor por defecto) en vez de
@@ -49,7 +67,7 @@ export function filtroDesdeQuery(params: ParamMap): FiltroConsulta {
   const hasta = params.get('hasta');
   if (desde && desdeIso(desde)) filtro.desde = desde;
   if (hasta && desdeIso(hasta)) filtro.hasta = hasta;
-  if (filtro.desde && filtro.hasta && filtro.desde > filtro.hasta) {
+  if (filtro.desde && filtro.hasta && errorDeRango(filtro.desde, filtro.hasta)) {
     delete filtro.desde;
     delete filtro.hasta;
   }
@@ -62,10 +80,15 @@ export function filtroDesdeQuery(params: ParamMap): FiltroConsulta {
   return filtro;
 }
 
-/** "Desde" no puede ser posterior a "hasta" (el BFF y ms-operaciones vuelven a validarlo). */
+/**
+ * "Desde" no puede ser posterior a "hasta" ni el rango superar 366 días (el BFF y ms-operaciones vuelven a
+ * validarlo).
+ */
 function rangoValido(grupo: AbstractControl): ValidationErrors | null {
   const { desde, hasta } = grupo.value as { desde: Date | null; hasta: Date | null };
-  return desde && hasta && desde > hasta ? { rango: true } : null;
+  if (!desde || !hasta) return null;
+  const error = errorDeRango(aIso(desde), aIso(hasta));
+  return error ? { [error]: true } : null;
 }
 
 type Estado = 'cargando' | 'lista' | 'error';
@@ -157,12 +180,16 @@ export class ConsultaOperaciones {
   protected buscar(): void {
     if (this.form.invalid) return;
     const { estado, desde, hasta } = this.form.getRawValue();
-    this.navegar({
-      estado: estado || undefined,
-      desde: desde ? aIso(desde) : undefined,
-      hasta: hasta ? aIso(hasta) : undefined,
-      tamano: this.filtro().tamano,
-    });
+    // Buscar siempre vuelve a consultar, aunque los filtros no cambien (pueden haber llegado operaciones nuevas).
+    this.navegar(
+      {
+        estado: estado || undefined,
+        desde: desde ? aIso(desde) : undefined,
+        hasta: hasta ? aIso(hasta) : undefined,
+        tamano: this.filtro().tamano,
+      },
+      true,
+    );
   }
 
   protected limpiar(): void {

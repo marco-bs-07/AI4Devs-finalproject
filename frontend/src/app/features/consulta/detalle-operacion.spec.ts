@@ -199,6 +199,21 @@ describe('DetalleOperacion (spec HU-06)', () => {
     expect(screen.getByText('Motivo: Sin respuesta del core')).toBeInTheDocument();
   });
 
+  it('E9: FIRMADA con cargo EN_PROCESO (cargo inconsistente) es un intento de liberación, no "Liberada"', async () => {
+    await renderizar(
+      detalle({
+        estado: 'FIRMADA',
+        estadoCargo: 'EN_PROCESO',
+        usuarioLiberacion: ANA,
+        liberadaEn: '2026-12-14T10:30:00-03:00',
+      }),
+    );
+    expect(await screen.findByText('Cargo en verificación')).toBeInTheDocument();
+    const liberacion = screen.getByRole('region', { name: 'Liberación' });
+    expect(liberacion).toHaveTextContent('Intento de liberación por Ana Delegada');
+    expect(liberacion).not.toHaveTextContent('Liberada por');
+  });
+
   it('sin nombres (ms-usuarios caído) muestra el RUT de la firma o "Usuario no disponible"', async () => {
     await renderizar(
       detalle({
@@ -244,6 +259,18 @@ describe('DetalleOperacion (spec HU-06)', () => {
     screen.getByRole('button', { name: 'Reintentar' }).click();
     http.expectOne(`/api/v1/operaciones/${ID}`).flush(detalle());
     expect(await screen.findByRole('heading', { name: 'Operación N° 1010' })).toBeInTheDocument();
+  });
+
+  it('si el reintento responde 404 muestra "Operación no encontrada"', async () => {
+    const { http } = await renderizar({ status: 503 });
+
+    (await screen.findByRole('button', { name: 'Reintentar' })).click();
+    http
+      .expectOne(`/api/v1/operaciones/${ID}`)
+      .flush({ codigo: 'OPERACION_NO_ENCONTRADA' }, { status: 404, statusText: 'x' });
+    expect(
+      await screen.findByRole('heading', { name: 'Operación no encontrada' }),
+    ).toBeInTheDocument();
   });
 
   it('volver conserva los filtros del listado de origen', async () => {

@@ -80,7 +80,7 @@
         <section aria-labelledby="titulo-liberacion">
           <h2 id="titulo-liberacion">Liberación</h2>
           <p>
-            {{ op.estado === 'RECHAZADA' ? 'Intento de liberación' : 'Liberada' }} por
+            {{ op.estado === 'LIBERADA' ? 'Liberada' : 'Intento de liberación' }} por
             {{ usuario(op.usuarioLiberacion) }} · {{ formatearFechaHora(op.liberadaEn) }}
           </p>
         </section>

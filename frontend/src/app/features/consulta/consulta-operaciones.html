@@ -47,6 +47,8 @@
   <p id="error-rango" role="alert" class="error">
     La fecha "desde" no puede ser posterior a la fecha "hasta"
   </p>
+} @else if (form.hasError('rangoExcedido')) {
+  <p id="error-rango" role="alert" class="error">El rango de fechas no puede superar 366 días</p>
 }
 
 @switch (estado()) {
