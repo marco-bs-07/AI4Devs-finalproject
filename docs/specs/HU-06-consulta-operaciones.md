@@ -8,9 +8,9 @@ Issue: #11 · Rama: `hu-06-consulta-operaciones` · Reglas: RN-07, RN-22 · Depe
   - `GET /operaciones/{id}`: detalle con los datos, las firmas aceptadas y el historial completo. Otra empresa o un id inexistente → 404.
   - `POST /operaciones` agrega la cabecera `Location: /operaciones/{id}` (el readme la dejó pendiente "hasta que exista el GET").
   - Solo lectura: sin migraciones nuevas.
-- **ms-usuarios (pendiente de D2):** `GET /empresas/{empresaId}/usuarios` → `[{id, rut, nombre}]` de los usuarios vinculados a la empresa, también los inactivos (los nombres del historial no deben desaparecer). Solo para un JWT cuya empresa activa sea `{empresaId}` (403 `ACCESO_DENEGADO`).
+- **ms-usuarios (D2):** `GET /empresas/{empresaId}/usuarios` → `[{id, rut, nombre}]` de los usuarios vinculados a la empresa, también los inactivos (los nombres del historial no deben desaparecer). Solo para un JWT cuya empresa activa sea `{empresaId}` (403 `ACCESO_DENEGADO`).
 - **BFF:** `GET /api/v1/operaciones` y `GET /api/v1/operaciones/{id}` con `autorizar('CONSULTAR')`. El detalle se completa con el nombre y el RUT de cada usuario (registro, firmas, historial, liberación).
-- **frontend:** `/consulta` (reemplaza "en construcción") con filtros, tabla y paginador; `/consulta/:id` con el detalle, las firmas y el historial. Cuentas enmascaradas (`****3344`).
+- **frontend:** `/consulta` (reemplaza "en construcción") con filtros, tabla y paginador; `/consulta/:id` con el detalle, las firmas y el historial. Cuentas **completas**, sin enmascarar (decisión D4; corrige el alcance del issue).
 - **readme:** F5, §2.2, §4 (paths y schemas nuevos, `Location`), estado de implementación, demo y backlog.
 
 **No entra:**
@@ -31,7 +31,7 @@ Característica: Consulta de operaciones (HU-06)
     Dado Ana inició sesión (empresa activa Los Robles, con CONSULTAR)
     Cuando abre la consulta sin filtros
     Entonces ve solo operaciones de Los Robles, por número de operación descendente (la última registrada primero)
-    Y las cuentas aparecen enmascaradas: el número completo no está en la página
+    Y la cuenta cargo aparece completa (decisión D4)
     Y una operación de Comercial Pacífico en el mismo estado no aparece ni cuenta en el total
 
   Escenario: E2 · Filtro por estado
@@ -98,7 +98,7 @@ Característica: Consulta de operaciones (HU-06)
   - DTOs `PaginaOperacionesResponse`, `OperacionResumenResponse` y `OperacionDetalleResponse` (fechas con el offset de Chile).
 - `OperacionesController.registrar` agrega `Location`.
 
-### ms-usuarios (pendiente de D2)
+### ms-usuarios (D2)
 - `GET /empresas/{empresaId}/usuarios`: caso de uso `UsuariosDeEmpresaUseCase` y consulta a `usuario` + `usuario_empresa` (sin filtrar por `activo`), ordenados por nombre.
 - Exige que el `empresaId` del JWT interno sea el del path y que tenga `CONSULTAR` (403 `ACCESO_DENEGADO`): expone el RUT y el nombre de los colegas, así que se valida en las dos capas. El token de servicio no sirve (fail-closed, ADR-0003). Responde solo `id`, `rut` y `nombre`.
 
@@ -110,7 +110,7 @@ Característica: Consulta de operaciones (HU-06)
 
 ### frontend
 - `features/consulta/`:
-  - `consulta-operaciones` (`/consulta`): formulario de filtros (estado `mat-select` con "Todos", desde/hasta con el datepicker y el adaptador de Chile), tabla (número, fecha de curse, beneficiario, banco, cuenta cargo enmascarada, monto, estado) y `mat-paginator`. Los filtros y la página van en la query string, para que "volver" desde el detalle conserve el listado.
+  - `consulta-operaciones` (`/consulta`): formulario de filtros (estado `mat-select` con "Todos", desde/hasta con el datepicker y el adaptador de Chile), tabla (número, fecha de curse, beneficiario, banco, cuenta cargo completa, monto, estado) y `mat-paginator`. Los filtros y la página van en la query string, para que "volver" desde el detalle conserve el listado.
   - `detalle-operacion` (`/consulta/:id`): datos de la operación, estado y estado de cargo (con el motivo de rechazo), firmas (nombre, RUT, resultado, grupo, fecha), liberación (quién y cuándo) e historial como línea de tiempo. 404 → mensaje "Operación no encontrada" con enlace al listado.
   - `consulta.service.ts` y `consulta.model.ts`. Etiquetas legibles de estados y eventos.
 - Rutas con `funcionalidadGuard('CONSULTAR')`.
@@ -134,7 +134,7 @@ OperacionResumen:
   properties:
     id: { type: string, format: uuid }
     numero: { type: integer, format: int64 }
-    cuentaCargo: { type: string, description: El portal la muestra enmascarada }
+    cuentaCargo: { type: string, description: Completa; la consulta no la enmascara (D4) }
     nombreBeneficiario: { type: string }
     bancoAbonoNombre: { type: string }
     monto: { type: integer, format: int64 }
@@ -214,7 +214,7 @@ Código de error nuevo en la tabla del readme: `OPERACION_NO_ENCONTRADA` tambié
 | `Location` en el registro | integ + bff | `RegistroOperacionIT`, `operaciones.test.ts` |
 | D2 · usuarios de la empresa: incluye inactivos, solo `id`/`rut`/`nombre`; 401 sin token, 403 con token de servicio, con otra empresa o sin CONSULTAR | integ | `UsuariosEmpresaIT` (ms-usuarios) |
 | BFF: autorización (401/403), validación zod, enriquecimiento con nombres, degradación si ms-usuarios falla, 503 | bff | `consulta.test.ts`, `usuariosClient.test.ts`, `operacionesClient.test.ts` |
-| Frontend: filtros en la query string, tabla enmascarada, paginador, detalle, 404 | unit | `consulta-operaciones.spec.ts`, `detalle-operacion.spec.ts` |
+| Frontend: filtros en la query string, tabla con cuentas completas, paginador, detalle, 404 | unit | `consulta-operaciones.spec.ts`, `detalle-operacion.spec.ts` |
 | E7 · menú sin "Consultar" | unit | `menu.spec.ts` (ya existe; se verifica) |
 | E2E: al final de la firma conjunta (Carla + Diego), Ana consulta, filtra por FIRMADA, busca la operación **por número** y abre el detalle | e2e | `frontend/e2e/firma.spec.ts` (se extiende: un spec nuevo que firme otra vez con Carla y Diego competiría por el mismo paso TOTP con los de firma y liberación) |
 
@@ -228,7 +228,13 @@ Código de error nuevo en la tabla del readme: `OPERACION_NO_ENCONTRADA` tambié
 7. Readme: F5, §2.2, §4, errores, demo, estado y backlog.
 
 ## Dudas y supuestos
-**Dudas de negocio (puerta 1):**
+**Decisiones de Marco (puerta 1, 2026-12-15):**
+1. **D1 · Fechas:** el rango filtra por fecha de curse (se puede dar solo desde o solo hasta). Sin filtro se listan todas, paginadas, la última registrada primero.
+2. **D2 · Usuarios:** nombre y RUT, resueltos con el endpoint nuevo de ms-usuarios; si ms-usuarios no responde, el detalle se muestra igual sin nombres.
+3. **D3 · Historial:** bitácora completa, con las firmas rechazadas (`FIRMA_RECHAZADA`).
+4. **D4 · Cuentas:** *"no es necesario enmascarar"*. La consulta (listado y detalle) muestra la cuenta cargo y la cuenta abono completas. Corrige el "Cuentas enmascaradas" del issue. Los logs siguen enmascarando (regla de seguridad del CLAUDE.md) y las bandejas de firma y liberación no cambian.
+
+**Dudas planteadas:**
 - **D1 · Rango de fechas:** ¿el filtro es por **fecha de curse** o por fecha de registro? ¿Y sin filtro, qué se muestra? Propuesta: fecha de curse, y sin filtro todas las operaciones paginadas, de la más reciente a la más antigua.
 - **D2 · Quién hizo cada paso:** la base de ms-operaciones solo guarda el id del usuario (y el RUT en las firmas). Propuesta: mostrar el **nombre y el RUT**, resueltos con un endpoint nuevo de ms-usuarios. Alternativa: solo el RUT (necesita una migración para guardar el RUT en el historial y en la liberación).
 - **D3 · Firmas rechazadas:** ¿el historial del detalle muestra los eventos `FIRMA_RECHAZADA` (por ejemplo, "Elena · monto excedido")? Propuesta: sí, es la bitácora completa.
@@ -242,4 +248,4 @@ Código de error nuevo en la tabla del readme: `OPERACION_NO_ENCONTRADA` tambié
 - S8 · Los IT usan fixtures propios (las semillas solo existen en local/demo), con instantes distintos por evento.
 - S3 · Un id que no es UUID se trata como inexistente (404), no como 400: no revela nada distinto.
 - S4 · Fechas y horas del detalle con el offset de Chile.
-- S5 · La cuenta cargo y la cuenta abono viajan completas en la API, como en las bandejas: las enmascara el frontend (el usuario de la empresa tiene derecho a verlas; los logs las enmascaran).
+- S5 · La cuenta cargo y la cuenta abono viajan completas en la API, como en las bandejas, y la consulta las muestra completas (D4). Los logs las enmascaran.
