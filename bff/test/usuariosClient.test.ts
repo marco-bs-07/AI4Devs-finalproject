@@ -294,4 +294,66 @@ describe('usuariosClient', () => {
       expect((error as ProblemaHttp).problema.codigo).toBe('SERVICIO_NO_DISPONIBLE');
     });
   });
+
+  describe('usuariosDeEmpresa (spec HU-06, D2)', () => {
+    const CONTEXTO = {
+      usuarioId: 'a-1',
+      rut: '12345678-5',
+      empresaId: 'e0000000-0000-4000-8000-000000000001',
+      empresaRut: '76123456-0',
+      tipo: 'DELEGADO',
+      funcionalidades: ['CONSULTAR'],
+    };
+
+    it('hace GET /empresas/{empresaActiva}/usuarios con el JWT del usuario y deja solo id, rut y nombre', async () => {
+      let claims: jwt.JwtPayload | undefined;
+      let ruta: string | undefined;
+      const url = await servidor((req, _c, res) => {
+        claims = verificar(req.headers.authorization);
+        ruta = req.url;
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(
+            JSON.stringify([
+              { id: 'a-1', rut: '12345678-5', nombre: 'Ana Delegada', email: 'x@y', activo: true },
+            ]),
+          );
+      });
+
+      const usuarios = await crearUsuariosClient(url, firmador, 1000).usuariosDeEmpresa(CONTEXTO);
+
+      expect(ruta).toBe('/empresas/e0000000-0000-4000-8000-000000000001/usuarios');
+      expect(claims?.sub).toBe('a-1');
+      expect(claims?.empresaId).toBe(CONTEXTO.empresaId);
+      expect(claims?.funcionalidades).toEqual(['CONSULTAR']);
+      expect(usuarios).toEqual([{ id: 'a-1', rut: '12345678-5', nombre: 'Ana Delegada' }]);
+    });
+
+    it.each([
+      ['403', 403, '{"status":403,"codigo":"ACCESO_DENEGADO"}'],
+      ['500', 500, ''],
+      ['200 que no es lista', 200, '{"id":"a-1"}'],
+      ['200 con un usuario sin nombre', 200, '[{"id":"a-1","rut":"1-9"}]'],
+    ])('%s → 503 SERVICIO_NO_DISPONIBLE', async (_n, status, cuerpo) => {
+      const url = await servidor((_r, _c, res) =>
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end(cuerpo),
+      );
+
+      const error = await crearUsuariosClient(url, firmador, 1000)
+        .usuariosDeEmpresa(CONTEXTO)
+        .catch((e: unknown) => e);
+
+      expect((error as ProblemaHttp).problema.status).toBe(503);
+    });
+
+    it('timeout → 503', async () => {
+      const url = await servidor(() => undefined);
+
+      const error = await crearUsuariosClient(url, firmador, 50)
+        .usuariosDeEmpresa(CONTEXTO)
+        .catch((e: unknown) => e);
+
+      expect((error as ProblemaHttp).problema.codigo).toBe('SERVICIO_NO_DISPONIBLE');
+    });
+  });
 });

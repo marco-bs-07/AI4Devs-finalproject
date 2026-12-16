@@ -78,6 +78,8 @@ describe('POST /api/v1/operaciones (spec HU-03, T8)', () => {
     const res = await registrar(VALIDO);
 
     expect(res.status).toBe(201);
+    // HU-06: indica dónde consultar la operación
+    expect(res.headers.location).toBe(`/api/v1/operaciones/${res.body.id}`);
     expect(res.body).toMatchObject({
       numero: 1000,
       estado: 'REGISTRADA',

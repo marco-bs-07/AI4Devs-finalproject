@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import type { OperacionesClient } from '../clients/operacionesClient';
 import type { UsuariosClient } from '../clients/usuariosClient';
+import { componerDetalle, esUuid, validarFiltroConsulta } from '../domain/consulta';
 import { validarLoteFirma } from '../domain/firma';
 import { validarLoteLiberacion } from '../domain/liberacion';
 import { problema, ProblemaHttp } from '../domain/problema';
@@ -48,7 +49,8 @@ export function rutasOperaciones(operaciones: OperacionesClient, usuarios: Usuar
       );
     }
     const operacion = await operaciones.registrar(contextoDe(res.locals.sesion!), validacion.datos);
-    res.status(201).json(operacion);
+    // HU-06: el detalle ya existe
+    res.status(201).location(`/api/v1/operaciones/${operacion.id}`).json(operacion);
   });
 
   /**
@@ -87,6 +89,42 @@ export function rutasOperaciones(operaciones: OperacionesClient, usuarios: Usuar
   /** GET /api/v1/operaciones/bandeja-liberacion (spec HU-05): misma autorización que la liberación. */
   router.get('/bandeja-liberacion', autorizar('LIBERAR'), async (_req, res) => {
     res.json(await operaciones.bandejaLiberacion(contextoDe(res.locals.sesion!)));
+  });
+
+  /** GET /api/v1/operaciones (spec HU-06): CONSULTAR; la autorización va antes que la validación de la query. */
+  router.get('/', autorizar('CONSULTAR'), async (req, res) => {
+    const validacion = validarFiltroConsulta(req.query as Record<string, unknown>);
+    if (!validacion.ok) throw new ProblemaHttp(validacion.problema);
+    res.json(await operaciones.listar(contextoDe(res.locals.sesion!), validacion.filtro));
+  });
+
+  /**
+   * GET /api/v1/operaciones/:id (spec HU-06). Va después de las bandejas para no capturarlas. Un id que no es UUID
+   * es 404 sin llamar al servicio. Los usuarios se piden en paralelo: si ms-usuarios falla, el detalle se
+   * responde igual sin nombres (D2); si falla ms-operaciones, su error manda.
+   */
+  router.get('/:id', autorizar('CONSULTAR'), async (req, res) => {
+    const id = req.params.id!;
+    if (!esUuid(id)) {
+      throw new ProblemaHttp(
+        problema(
+          404,
+          'OPERACION_NO_ENCONTRADA',
+          'Operación no encontrada',
+          'La operación no existe',
+        ),
+      );
+    }
+    const contexto = contextoDe(res.locals.sesion!);
+    const [detalle, nombres] = await Promise.allSettled([
+      operaciones.detalle(contexto, id),
+      usuarios.usuariosDeEmpresa(contexto),
+    ]);
+    if (detalle.status === 'rejected') throw detalle.reason;
+    if (nombres.status === 'rejected') {
+      req.log.warn({ err: nombres.reason }, 'Detalle sin nombres: ms-usuarios no respondió');
+    }
+    res.json(componerDetalle(detalle.value, nombres.status === 'fulfilled' ? nombres.value : null));
   });
 
   return router;

@@ -7,7 +7,9 @@ import type {
   RespuestaLoteFirma,
   BandejaLiberacion,
   RespuestaLoteLiberacion,
+  PaginaOperaciones,
 } from '../src/clients/operacionesClient';
+import type { DetalleServicio, FiltroConsulta, UsuarioDeEmpresa } from '../src/domain/consulta';
 import type { RegistroOperacion } from '../src/domain/registro';
 import type { VerificarServicio } from '../src/clients/saludClient';
 import type {
@@ -55,6 +57,8 @@ export function usuariosFalso(
     totp?: CodigoTotp | Error;
     /** Respuesta de validarTotp: un booleano o un error (por defecto, solo '123456' es válido). */
     totpValido?: boolean | Error;
+    /** Respuesta de usuariosDeEmpresa (HU-06): una lista o un error (por defecto, USUARIOS_LOS_ROBLES). */
+    usuariosEmpresa?: UsuarioDeEmpresa[] | Error;
   } = {},
 ) {
   const llamadas: {
@@ -62,11 +66,13 @@ export function usuariosFalso(
     empresas: string[];
     totpActual: ContextoInterno[];
     validarTotp: { contexto: ContextoInterno; codigo: string }[];
+    usuariosDeEmpresa: ContextoInterno[];
   } = {
     autenticar: [],
     empresas: [],
     totpActual: [],
     validarTotp: [],
+    usuariosDeEmpresa: [],
   };
   const usuarios = opciones.usuarios ?? { [ANA.rut]: ANA };
   const empresas = opciones.empresas ?? { [ANA.id]: [LOS_ROBLES_ANA] };
@@ -92,6 +98,12 @@ export function usuariosFalso(
       const valido = opciones.totpValido ?? codigo === '123456';
       if (valido instanceof Error) throw valido;
       return valido;
+    },
+    async usuariosDeEmpresa(contexto) {
+      llamadas.usuariosDeEmpresa.push(contexto);
+      const lista = opciones.usuariosEmpresa ?? USUARIOS_LOS_ROBLES;
+      if (lista instanceof Error) throw lista;
+      return lista;
     },
   };
   return { client, llamadas };
@@ -213,14 +225,112 @@ export const BANDEJA_LIBERACION: BandejaLiberacion = {
 };
 
 /** ms-operaciones falso: registra las llamadas y responde una operación registrada (o el fallo indicado). */
-export function operacionesFalso(opciones: { fallo?: Error } = {}) {
+/** Usuarios de Los Robles según ms-usuarios (HU-06). */
+export const USUARIOS_LOS_ROBLES: UsuarioDeEmpresa[] = [
+  { id: 'a-1', rut: '12345678-5', nombre: 'Ana Delegada' },
+  { id: 'a-3', rut: '15975346-8', nombre: 'Carla Apoderada' },
+  { id: 'a-4', rut: '16482937-5', nombre: 'Diego Apoderado' },
+];
+
+export const PAGINA_OPERACIONES: PaginaOperaciones = {
+  contenido: [
+    {
+      id: '0e000000-0000-4000-8000-000000000001',
+      numero: 1010,
+      cuentaCargo: '0011223344',
+      nombreBeneficiario: 'Servicios Andes SpA',
+      bancoAbonoNombre: 'Banco Cordillera',
+      monto: 120000000,
+      fechaCurse: '2026-12-14',
+      estado: 'FIRMADA',
+      estadoCargo: 'SIN_CARGO',
+    },
+  ],
+  pagina: 0,
+  tamano: 20,
+  totalElementos: 1,
+  totalPaginas: 1,
+};
+
+/** Detalle de una operación firmada por Diego y Carla (Directorio), tal como lo entrega ms-operaciones. */
+export const DETALLE_SERVICIO: DetalleServicio = {
+  id: '0e000000-0000-4000-8000-000000000001',
+  numero: 1010,
+  cuentaCargo: '0011223344',
+  rutBeneficiario: '76543210-3',
+  nombreBeneficiario: 'Servicios Andes SpA',
+  bancoAbonoCodigo: '102',
+  bancoAbonoNombre: 'Banco Cordillera',
+  cuentaAbono: '987654321',
+  monto: 120000000,
+  fechaCurse: '2026-12-14',
+  glosa: null,
+  estado: 'FIRMADA',
+  estadoCargo: 'SIN_CARGO',
+  creadoEn: '2026-12-14T09:00:00-03:00',
+  grupoFirmaCompleta: 'Directorio',
+  motivoRechazo: null,
+  usuarioRegistroId: 'a-1',
+  usuarioLiberacionId: null,
+  liberadaEn: null,
+  firmas: [
+    {
+      usuarioId: 'a-4',
+      rutFirmante: '16482937-5',
+      resultado: 'PARCIAL',
+      grupoCompletado: null,
+      firmadoEn: '2026-12-14T09:01:00-03:00',
+    },
+    {
+      usuarioId: 'a-3',
+      rutFirmante: '15975346-8',
+      resultado: 'COMPLETA',
+      grupoCompletado: 'Directorio',
+      firmadoEn: '2026-12-14T09:02:00-03:00',
+    },
+  ],
+  historial: [
+    {
+      estadoAnterior: null,
+      estadoNuevo: 'REGISTRADA',
+      evento: 'REGISTRO',
+      usuarioId: 'a-1',
+      detalle: null,
+      ocurridoEn: '2026-12-14T09:00:00-03:00',
+    },
+    {
+      estadoAnterior: 'FIRMA_PARCIAL',
+      estadoNuevo: 'FIRMADA',
+      evento: 'FIRMA',
+      usuarioId: 'a-3',
+      detalle: 'Grupo Directorio',
+      ocurridoEn: '2026-12-14T09:02:00-03:00',
+    },
+    {
+      estadoAnterior: 'FIRMADA',
+      estadoNuevo: 'CADUCADA',
+      evento: 'CADUCIDAD',
+      usuarioId: null,
+      detalle: null,
+      ocurridoEn: '2026-12-14T23:30:00-03:00',
+    },
+  ],
+};
+
+export function operacionesFalso(
+  opciones: { fallo?: Error; detalle?: DetalleServicio | Error } = {},
+) {
   const llamadas: {
     registrar: { contexto: ContextoInterno; cuerpo: RegistroOperacion }[];
     firmar: { contexto: ContextoInterno; operacionIds: string[] }[];
     bandejaFirma: ContextoInterno[];
     liberar: { contexto: ContextoInterno; operacionIds: string[] }[];
     bandejaLiberacion: ContextoInterno[];
+    listar: { contexto: ContextoInterno; filtro: FiltroConsulta }[];
+    detalle: { contexto: ContextoInterno; id: string }[];
   } = {
+    listar: [],
+    detalle: [],
     registrar: [],
     firmar: [],
     bandejaFirma: [],
@@ -288,6 +398,17 @@ export function operacionesFalso(opciones: { fallo?: Error } = {}) {
       llamadas.bandejaLiberacion.push(contexto);
       if (opciones.fallo) throw opciones.fallo;
       return BANDEJA_LIBERACION;
+    },
+    async listar(contexto, filtro) {
+      llamadas.listar.push({ contexto, filtro });
+      if (opciones.fallo) throw opciones.fallo;
+      return PAGINA_OPERACIONES;
+    },
+    async detalle(contexto, id) {
+      llamadas.detalle.push({ contexto, id });
+      const detalle = opciones.detalle ?? opciones.fallo ?? DETALLE_SERVICIO;
+      if (detalle instanceof Error) throw detalle;
+      return detalle;
     },
   };
   return { client, llamadas };

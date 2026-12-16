@@ -1,4 +1,5 @@
 import { problema, problemaReenviable, ProblemaHttp, type Problema } from '../domain/problema';
+import type { DetalleServicio, FiltroConsulta } from '../domain/consulta';
 import type { RegistroOperacion } from '../domain/registro';
 import type { ContextoInterno, FirmadorJwtInterno } from '../seguridad/jwtInterno';
 
@@ -91,6 +92,28 @@ export interface BandejaLiberacion {
   operaciones: OperacionLiberable[];
 }
 
+/** Fila del listado de la consulta (spec HU-06). */
+export interface OperacionResumen {
+  id: string;
+  numero: number;
+  cuentaCargo: string;
+  nombreBeneficiario: string;
+  bancoAbonoNombre: string;
+  monto: number;
+  fechaCurse: string;
+  estado: string;
+  estadoCargo: string;
+}
+
+/** Página del listado (spec HU-06): `pagina` desde 0. */
+export interface PaginaOperaciones {
+  contenido: OperacionResumen[];
+  pagina: number;
+  tamano: number;
+  totalElementos: number;
+  totalPaginas: number;
+}
+
 /** Puerto hacia ms-operaciones (inyectable en los tests). */
 export interface OperacionesClient {
   registrar(contexto: ContextoInterno, cuerpo: RegistroOperacion): Promise<Operacion>;
@@ -100,6 +123,10 @@ export interface OperacionesClient {
   /** HU-05: sin TOTP (RN-15). Usa su propio timeout, más largo: el servicio llama al core por cada operación. */
   liberar(contexto: ContextoInterno, operacionIds: string[]): Promise<RespuestaLoteLiberacion>;
   bandejaLiberacion(contexto: ContextoInterno): Promise<BandejaLiberacion>;
+  /** HU-06: los parámetros ya se validaron; solo viajan los conocidos. */
+  listar(contexto: ContextoInterno, filtro: FiltroConsulta): Promise<PaginaOperaciones>;
+  /** HU-06: 404 OPERACION_NO_ENCONTRADA si no existe o es de otra empresa. */
+  detalle(contexto: ContextoInterno, id: string): Promise<DetalleServicio>;
 }
 
 const CAMPOS: (keyof Operacion)[] = [
@@ -167,6 +194,44 @@ const CAMPOS_LIBERABLE: (keyof OperacionLiberable)[] = [
 ];
 
 const CAMPOS_SALDO: (keyof SaldoCuenta)[] = ['cuenta', 'saldo', 'bloqueada'];
+
+const CAMPOS_RESUMEN: (keyof OperacionResumen)[] = [
+  'id',
+  'numero',
+  'cuentaCargo',
+  'nombreBeneficiario',
+  'bancoAbonoNombre',
+  'monto',
+  'fechaCurse',
+  'estado',
+  'estadoCargo',
+];
+
+const CAMPOS_DETALLE = [
+  ...CAMPOS,
+  'grupoFirmaCompleta',
+  'motivoRechazo',
+  'usuarioRegistroId',
+  'usuarioLiberacionId',
+  'liberadaEn',
+] as const;
+
+const CAMPOS_FIRMA = [
+  'usuarioId',
+  'rutFirmante',
+  'resultado',
+  'grupoCompletado',
+  'firmadoEn',
+] as const;
+
+const CAMPOS_EVENTO = [
+  'estadoAnterior',
+  'estadoNuevo',
+  'evento',
+  'usuarioId',
+  'detalle',
+  'ocurridoEn',
+] as const;
 
 const solo = <T>(datos: Record<string, unknown>, campos: (keyof T)[]): T =>
   Object.fromEntries(campos.map((c) => [c, datos[c as string] ?? null])) as T;
@@ -351,6 +416,68 @@ export function crearOperacionesClient(
             solo<OperacionLiberable>(o, CAMPOS_LIBERABLE),
           ),
         };
+      }
+      return fallar(status, datos);
+    },
+
+    async listar(contexto, filtro) {
+      const query = new URLSearchParams(filtro as Record<string, string>).toString();
+      const { status, datos } = await llamar(contexto, `/operaciones${query ? `?${query}` : ''}`, {
+        method: 'GET',
+      });
+      if (status === 200) {
+        const contenido = esObjeto(datos) ? datos.contenido : null;
+        if (
+          !esObjeto(datos) ||
+          !Array.isArray(contenido) ||
+          !contenido.every((o) => esObjeto(o) && typeof o.id === 'string') ||
+          typeof datos.totalElementos !== 'number'
+        ) {
+          throw noDisponible('HTTP 200 con un cuerpo fuera del contrato');
+        }
+        return {
+          contenido: (contenido as Record<string, unknown>[]).map((o) =>
+            solo<OperacionResumen>(o, CAMPOS_RESUMEN),
+          ),
+          pagina: Number(datos.pagina),
+          tamano: Number(datos.tamano),
+          totalElementos: datos.totalElementos,
+          totalPaginas: Number(datos.totalPaginas),
+        };
+      }
+      return fallar(status, datos);
+    },
+
+    async detalle(contexto, id) {
+      const { status, datos } = await llamar(contexto, `/operaciones/${encodeURIComponent(id)}`, {
+        method: 'GET',
+      });
+      if (status === 200) {
+        if (
+          !esObjeto(datos) ||
+          typeof datos.id !== 'string' ||
+          typeof datos.usuarioRegistroId !== 'string' ||
+          !Array.isArray(datos.firmas) ||
+          !Array.isArray(datos.historial) ||
+          !datos.firmas.every((f) => esObjeto(f) && typeof f.usuarioId === 'string') ||
+          !datos.historial.every((e) => esObjeto(e))
+        ) {
+          throw noDisponible('HTTP 200 con un cuerpo fuera del contrato');
+        }
+        const base = solo<Record<string, unknown>>(datos, [...CAMPOS_DETALLE]);
+        return {
+          ...base,
+          firmas: (datos.firmas as Record<string, unknown>[]).map((f) =>
+            solo<Record<string, unknown>>(f, [...CAMPOS_FIRMA]),
+          ),
+          historial: (datos.historial as Record<string, unknown>[]).map((e) =>
+            solo<Record<string, unknown>>(e, [...CAMPOS_EVENTO]),
+          ),
+        } as DetalleServicio;
+      }
+      const p = datos as Problema | null;
+      if (status === 404 && p?.codigo === 'OPERACION_NO_ENCONTRADA') {
+        throw new ProblemaHttp(problemaReenviable({ ...p, status: 404 }));
       }
       return fallar(status, datos);
     },
