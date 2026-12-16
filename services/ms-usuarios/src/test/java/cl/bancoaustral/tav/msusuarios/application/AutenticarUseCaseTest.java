@@ -48,6 +48,11 @@ class AutenticarUseCaseTest {
         public List<EmpresaDelUsuario> empresasActivas(UUID usuarioId) {
             return List.of();
         }
+
+        @Override
+        public List<cl.bancoaustral.tav.msusuarios.domain.UsuarioDeEmpresa> usuariosDeEmpresa(UUID empresaId) {
+            return List.of();
+        }
     }
 
     final HasherEspia hasher = new HasherEspia();

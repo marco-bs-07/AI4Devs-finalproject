@@ -4,6 +4,7 @@ import cl.bancoaustral.tav.msusuarios.application.AutenticarUseCase;
 import cl.bancoaustral.tav.msusuarios.application.AprovisionarSemillasUseCase;
 import cl.bancoaustral.tav.msusuarios.application.CodigoActualUseCase;
 import cl.bancoaustral.tav.msusuarios.application.ListarEmpresasUseCase;
+import cl.bancoaustral.tav.msusuarios.application.UsuariosDeEmpresaUseCase;
 import cl.bancoaustral.tav.msusuarios.application.ValidarTotpUseCase;
 import cl.bancoaustral.tav.msusuarios.application.port.out.CifradoPort;
 import cl.bancoaustral.tav.msusuarios.application.port.out.GeneradorSemillaPort;
@@ -26,6 +27,11 @@ public class CasosDeUsoConfig {
     @Bean
     ListarEmpresasUseCase listarEmpresasUseCase(UsuarioRepositoryPort usuarios) {
         return new ListarEmpresasUseCase(usuarios);
+    }
+
+    @Bean
+    UsuariosDeEmpresaUseCase usuariosDeEmpresaUseCase(UsuarioRepositoryPort usuarios) {
+        return new UsuariosDeEmpresaUseCase(usuarios);
     }
 
     @Bean
