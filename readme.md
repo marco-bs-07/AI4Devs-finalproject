@@ -2677,3 +2677,18 @@ Cada HU se desarrolla en su rama y llega a la rama de la entrega con un PR (fluj
   - la anulación se ve solo en el historial.
 - **Revisión:** el revisor aprobó con cambios y 7 hallazgos. Se corrigieron 6: RN-20 y el diagrama de estados con sus condiciones; un IT nuevo en el que una firma gana la carrera y la anulación relee y anula igual; la comprobación del `FIRMA_RECHAZADA` de una firma tardía; `aria-describedby` y el foco del diálogo; un párrafo de §4; y el test del servicio del frontend. El séptimo ya estaba cubierto. Evidencia: ms-operaciones 276 unitarios + 207 IT, BFF 375, frontend 190 y E2E 10/10. El E2E de liberación corrió por la rama de cargo inmediato.
 - **Merge:** 2026-12-16, en `final-project-marco-bello`.
+
+**Pull Request 12 · [#35](https://github.com/marco-bs-07/AI4Devs-finalproject/pull/35) · HU-08: caducidad automática a las 23:30**
+
+- **Qué incluye:**
+  - ms-operaciones: `CaducidadJob` con `@Scheduled` a las 23:30 de America/Santiago y ShedLock 6.11 (tabla `operaciones.shedlock`, migración V5). Caducan las REGISTRADA, FIRMA_PARCIAL y FIRMADA sin cargo con fecha de curse hoy o anterior, y las LIBERADA con el cargo `PENDIENTE`: su cargo pasa a `SIN_CARGO` y el evento `CADUCIDAD` lleva `CARGO_NO_EJECUTADO`. Usa una transacción por operación con control de versión y un `UPDATE` defensivo; ante un conflicto relee una vez, y una falla en una operación no detiene a las demás;
+  - frontend: la etiqueta "Cargo no ejecutado" en el historial;
+  - sin endpoints nuevos ni cambios en el BFF.
+- **Decisiones de Marco:**
+  - también caducan las LIBERADA con el cargo PENDIENTE (D5 de HU-07, reconfirmada) y su cargo pasa a `SIN_CARGO`;
+  - una FIRMADA con el cargo `EN_PROCESO` no caduca: queda para la conciliación;
+  - caducan las rezagadas, sin límite de antigüedad (corrige el "solo fecha = hoy" del issue #13);
+  - el cron adelantado se acepta solo para la demo, sin una regla que lo impida;
+  - después de la caducidad, la anulación responde 409 "La operación está Caducada y no se puede anular".
+- **Revisión:** el revisor aprobó con cambios y 8 hallazgos, todos corregidos: un IT que comprueba que Spring programa el job; el test de las 23:30 repetidas de abril con instantes exactos; un IT en el que la caducidad gana y la firma responde `ESTADO_INVALIDO`; la comprobación exacta de `liberada_en`; el diagrama de componentes; el comando de la demo en §2.4; el renombre a `tav.jobs.habilitados`; y un `statement_timeout` propio para la lectura de candidatas. Evidencia: ms-operaciones 431 unitarios + 229 IT, frontend 191 y E2E 10/10. En el stack real, con dos instancias extra y el cron cada minuto, corrió una sola.
+- **Merge:** 2026-12-16, en `final-project-marco-bello`.
