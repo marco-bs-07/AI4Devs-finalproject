@@ -516,4 +516,30 @@ describe('DetalleOperacion · anulación (spec HU-07)', () => {
     expect(historial[0]).toHaveTextContent('Ana Delegada (12.345.678-5)');
     expect(historial[1]).toHaveTextContent('Estado no válido');
   });
+
+  it('HU-08: el historial muestra la caducidad automática con "Cargo no ejecutado"', async () => {
+    await conSesion(
+      registrada({
+        estado: 'CADUCADA',
+        historial: [
+          {
+            estadoAnterior: 'LIBERADA',
+            estadoNuevo: 'CADUCADA',
+            evento: 'CADUCIDAD',
+            usuario: null,
+            detalle: 'CARGO_NO_EJECUTADO',
+            ocurridoEn: '2026-12-14T23:30:00-03:00',
+          },
+        ],
+      }),
+    );
+    const [evento] = within(screen.getByRole('region', { name: 'Historial' })).getAllByRole(
+      'listitem',
+    );
+    expect(evento).toHaveTextContent('Caducidad');
+    expect(evento).toHaveTextContent('Liberada → Caducada');
+    expect(evento).toHaveTextContent('Proceso automático');
+    expect(evento).toHaveTextContent('Cargo no ejecutado');
+    expect(evento).toHaveTextContent('14/12/2026 23:30');
+  });
 });
