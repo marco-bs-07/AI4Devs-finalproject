@@ -32,6 +32,7 @@ El proyecto se ejecuta **solo en local** mediante Docker Compose. Una vez levant
 - Portal: `http://localhost:4200`
 - Token virtual (demo): `http://localhost:4200/token-virtual`, con la sesión de un apoderado (HU-10)
 - Bandeja de firma: `http://localhost:4200/firma`, con la sesión de un apoderado con `FIRMAR` (HU-04)
+- Consulta de operaciones: `http://localhost:4200/consulta`, con la sesión de un usuario con `CONSULTAR` (HU-06)
 
 > **Estado de la entrega 2 (2026-12-14).** Construido y probado:
 > - TEC-01: los 9 contenedores conectados.
@@ -134,9 +135,11 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 - Una fecha de curse vencida se rechaza con `ESTADO_INVALIDO` ("La fecha de curse ya pasó").
 - En un lote, cada operación se procesa por separado y se informa el resultado de cada una. Si el lote supera su plazo (8 s), las operaciones que faltan no se intentan: responden `SERVICIO_NO_DISPONIBLE` y siguen FIRMADAS.
 
-**F5. Consulta y detalle** (funcionalidad `CONSULTAR`)
-- Listado de operaciones de la empresa con filtros por estado y rango de fechas.
-- El detalle muestra los datos, el historial de estados y las firmas: quién firmó, cuándo y con qué grupo se completó.
+**F5. Consulta y detalle** (funcionalidad `CONSULTAR`, HU-06)
+- Listado de operaciones de la empresa activa, de la última registrada a la primera, 20 por página (10, 20 o 50). Filtros opcionales por estado y por **fecha de curse** (desde y/o hasta, ambos incluidos, rango de hasta 366 días). Sin filtros se listan todas. Los filtros quedan en la URL: al volver desde el detalle se conserva el listado.
+- El detalle muestra los datos, el estado del cargo (con el motivo de rechazo), las firmas (quién firmó, cuándo y con qué grupo se completó), quién liberó o intentó liberar y el **historial completo**, incluidas las firmas rechazadas. Cada paso muestra el **nombre y el RUT** del usuario; si ms-usuarios no responde, el detalle se muestra igual, sin nombres.
+- La consulta muestra las cuentas **completas** (decisión de Marco en HU-06); las bandejas y los logs siguen enmascarándolas.
+- El aviso de éxito del registro ofrece "Ver detalle" a quien tiene `CONSULTAR`.
 
 **F6. Anulación** (funcionalidad `ANULAR`)
 - Se permite en **REGISTRADA**, **FIRMA PARCIAL** o **FIRMADA**. La operación pasa a **ANULADA**.
@@ -566,7 +569,9 @@ flowchart TB
 >
 > **Implementado en la entrega final (HU-05):** en ms-operaciones, `POST /operaciones/liberaciones` y `GET /operaciones/bandeja-liberacion`, que usan `POST /cargos`, `POST /cargos/{id}/reversa` y `GET /cuentas` de sim-core-cuentas.
 >
-> El resto es el diseño objetivo de las HU pendientes: la consulta y la anulación en ms-operaciones (HU-06 y HU-07).
+> **Implementado en la entrega final (HU-06):** en ms-operaciones, `GET /operaciones` y `GET /operaciones/{id}`, y la cabecera `Location` del registro; en ms-usuarios, `GET /empresas/{empresaId}/usuarios`.
+>
+> El resto es el diseño objetivo de las HU pendientes: la anulación en ms-operaciones (HU-07).
 
 **ms-usuarios**
 
@@ -575,15 +580,16 @@ flowchart TB
 | `POST /usuarios/autenticar` | Verifica RUT y contraseña. Único endpoint que acepta el token de servicio del BFF (ADR-0003) |
 | `GET /usuarios/{id}/empresas` | Empresas del usuario, con tipo y funcionalidades |
 | `POST /usuarios/{id}/totp/validar` | `{codigo}` (6 dígitos ASCII) → `200 {valido}`. Ventana ±1 paso (±30 s) y antirreplay atómico (`UPDATE` condicional sobre `totp_ultimo_paso`). Sin semilla, semilla ilegible o código inválido → `valido: false`, nunca un error. Solo para el propio `{id}` (403 `ACCESO_DENEGADO`) |
+| `GET /empresas/{empresaId}/usuarios` | Usuarios vinculados a la empresa, también los inactivos (para no perder los nombres del historial): `200 [{id, rut, nombre}]` ordenados por nombre. Solo para un JWT de usuario cuya empresa activa sea `{empresaId}` y que tenga `CONSULTAR` (403 `ACCESO_DENEGADO`; el token de servicio tampoco sirve). Lo usa el BFF para el detalle de la consulta (HU-06) |
 | `GET /usuarios/{id}/totp/actual` | Solo con el perfil `demo` (sin él, 404 `RECURSO_NO_ENCONTRADO`): `200 {codigo, segundosRestantes}` del propio `{id}`, que además debe ser APODERADO en la empresa activa del JWT (403 `ACCESO_DENEGADO`). Sin semilla o usuario inexistente → 409 `TOTP_NO_CONFIGURADO`. No consume el código |
 
 **ms-operaciones**
 
 | Método y ruta | Función |
 |---|---|
-| `POST /operaciones` | Registrar |
-| `GET /operaciones?estado=&desde=&hasta=` | Listar por empresa |
-| `GET /operaciones/{id}` | Detalle, historial y firmas |
+| `POST /operaciones` | Registrar: `201` con la operación y `Location: /operaciones/{id}` |
+| `GET /operaciones?estado=&desde=&hasta=&pagina=&tamano=` | Listado de la empresa activa por número descendente: `200 {contenido: [OperacionResumen], pagina, tamano, totalElementos, totalPaginas}`. Filtros opcionales: estado y fecha de curse (ambos extremos incluidos, rango ≤ 366 días); `pagina` desde 0 y `tamano` de 1 a 50 (20 por defecto). Parámetros inválidos → 400 `SOLICITUD_INVALIDA` con todos los `errores[]` (`VALOR_INVALIDO`, `RANGO_INVALIDO`). Exige `CONSULTAR` (403) (HU-06) |
+| `GET /operaciones/{id}` | Detalle con las firmas aceptadas y el historial completo en orden cronológico (el `REGISTRO` primero ante instantes iguales). Los usuarios van como id (`usuarioRegistroId`, `usuarioLiberacionId`, `usuarioId`). Inexistente, de otra empresa o id que no es UUID → 404 `OPERACION_NO_ENCONTRADA` (HU-06) |
 | `POST /operaciones/firmas` | Firmar un lote de 1 a 10 (`{operacionIds}`; el TOTP ya lo validó el BFF): `200 {resumen, resultados[]}`, uno por operación y en el orden del request. Lote vacío, de más de 10, con repetidas o mal formado → 400 `LOTE_INVALIDO` (HU-04) |
 | `GET /operaciones/bandeja-firma` | Bandeja de firma: REGISTRADA y FIRMA_PARCIAL de la empresa activa, firmables ahora y sin firma del usuario, por fecha de curse y número: `[{id, numero, cuentaCargo, nombreBeneficiario, bancoAbonoNombre, monto, fechaCurse, estado}]` (HU-04) |
 | `POST /operaciones/liberaciones` | Liberar un lote de 1 a 10 (`{operacionIds}`, sin TOTP): `200 {resumen, resultados[]}`, uno por operación y en el orden del request, con `estadoCargo` y `fechaCurse`. Lote vacío, de más de 10, con repetidas o mal formado → 400 `LOTE_INVALIDO`. Plazo del lote: 8 s (`tav.liberacion.presupuesto`); las operaciones que no alcanzan a procesarse responden `SERVICIO_NO_DISPONIBLE` (HU-05) |
@@ -1225,7 +1231,7 @@ paths:
         formato de los campos y rango de la fecha (400, todos los errores juntos); corte de las 16:00 y cuenta abono
         igual a la cargo (422); día hábil (ms-feriados, 400); banco LBTR (ms-bancos, 422); cuenta de la empresa
         (sim-core-cuentas, 422). La empresa y el usuario salen de la sesión: cualquier otro campo del body se
-        ignora. No hay control de duplicados. Sin cabecera Location hasta que exista el GET de la operación (HU-06).
+        ignora. No hay control de duplicados. La respuesta lleva Location: /api/v1/operaciones/{id} (HU-06).
         El monto debe ser un número entero; el BFF normaliza las formas JSON equivalentes (120000000.0, 1e3) a
         entero antes de reenviarlo. Nombre y glosa con caracteres de control dan VALOR_INVALIDO. Si el registro
         supera el plazo total de 3 s (dependencias lentas) o la base no responde a tiempo, responde 503
@@ -1248,6 +1254,8 @@ paths:
       responses:
         '201':
           description: Operación registrada (REGISTRADA, SIN_CARGO). El número es correlativo desde 1000.
+          headers:
+            Location: { schema: { type: string }, description: '/api/v1/operaciones/{id} (HU-06)' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Operacion' }
@@ -1303,6 +1311,60 @@ paths:
                     codigo: CUENTA_NO_PERTENECE
         '503':
           description: ms-operaciones, ms-feriados, ms-bancos o sim-core-cuentas no responden (SERVICIO_NO_DISPONIBLE); no se crea la operación
+    get:
+      summary: Listar las operaciones de la empresa activa
+      description: >-
+        Requiere CONSULTAR (HU-06). La última registrada primero (número descendente). Filtros opcionales por estado y
+        por fecha de curse (desde y/o hasta, ambos incluidos, rango de hasta 366 días); sin filtros se listan todas.
+        Los parámetros desconocidos se ignoran; uno repetido es inválido.
+      operationId: listarOperaciones
+      parameters:
+        - { name: estado, in: query, schema: { $ref: '#/components/schemas/EstadoOperacion' } }
+        - { name: desde, in: query, schema: { type: string, format: date }, description: Fecha de curse mínima }
+        - { name: hasta, in: query, schema: { type: string, format: date }, description: Fecha de curse máxima }
+        - { name: pagina, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: tamano, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Página de operaciones (el contenido puede ser una lista vacía)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaOperaciones' }
+        '400':
+          description: SOLICITUD_INVALIDA, con errores[] VALOR_INVALIDO o RANGO_INVALIDO (desde posterior a hasta, o más de 366 días)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinFuncionalidad' }
+        '503':
+          description: SERVICIO_NO_DISPONIBLE
+
+  /operaciones/{id}:
+    get:
+      summary: Detalle de una operación con firmas e historial
+      description: >-
+        Requiere CONSULTAR (HU-06). El BFF agrega el nombre y el RUT de cada usuario (ms-usuarios); si ms-usuarios no
+        responde, el detalle se entrega igual, con nombre y RUT en null (en las firmas, el RUT guardado). El historial
+        es la bitácora completa, incluidas las firmas rechazadas. Las cuentas van completas.
+      operationId: detalleOperacion
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Detalle
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperacionDetalle' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinFuncionalidad' }
+        '404':
+          description: OPERACION_NO_ENCONTRADA (no existe, es de otra empresa o el id no es un UUID; no se distinguen)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        '503':
+          description: SERVICIO_NO_DISPONIBLE (ms-operaciones no responde)
 
   /operaciones/firmas:
     post:
@@ -1542,6 +1604,67 @@ components:
         monto: { type: integer, format: int64 }
         fechaCurse: { type: string, format: date }
         estado: { type: string, enum: [REGISTRADA, FIRMA_PARCIAL] }
+    OperacionResumen:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        numero: { type: integer, format: int64 }
+        cuentaCargo: { type: string, description: Completa; la consulta no la enmascara }
+        nombreBeneficiario: { type: string }
+        bancoAbonoNombre: { type: string }
+        monto: { type: integer, format: int64 }
+        fechaCurse: { type: string, format: date }
+        estado: { $ref: '#/components/schemas/EstadoOperacion' }
+        estadoCargo: { type: string, enum: [SIN_CARGO, PENDIENTE, EN_PROCESO, APLICADO, RECHAZADO, REVERSADO] }
+    PaginaOperaciones:
+      type: object
+      properties:
+        contenido: { type: array, items: { $ref: '#/components/schemas/OperacionResumen' } }
+        pagina: { type: integer, description: Desde 0 }
+        tamano: { type: integer }
+        totalElementos: { type: integer, format: int64 }
+        totalPaginas: { type: integer, description: 0 si no hay resultados }
+    UsuarioRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        rut: { type: string, nullable: true }
+        nombre: { type: string, nullable: true, description: null si ms-usuarios no respondió o el usuario no está vinculado }
+    OperacionDetalle:
+      allOf:
+        - $ref: '#/components/schemas/Operacion'
+        - type: object
+          properties:
+            grupoFirmaCompleta: { type: string, nullable: true }
+            motivoRechazo: { type: string, nullable: true, enum: [SALDO_INSUFICIENTE, CUENTA_BLOQUEADA, TIMEOUT_CORE] }
+            usuarioRegistro: { $ref: '#/components/schemas/UsuarioRef' }
+            usuarioLiberacion:
+              allOf: [{ $ref: '#/components/schemas/UsuarioRef' }]
+              nullable: true
+              description: Quién liberó o intentó liberar (también en un rechazo del core)
+            liberadaEn: { type: string, format: date-time, nullable: true }
+            firmas:
+              type: array
+              items:
+                type: object
+                properties:
+                  usuario: { $ref: '#/components/schemas/UsuarioRef' }
+                  rutFirmante: { type: string }
+                  resultado: { type: string, enum: [PARCIAL, COMPLETA] }
+                  grupoCompletado: { type: string, nullable: true }
+                  firmadoEn: { type: string, format: date-time }
+            historial:
+              type: array
+              description: En orden cronológico
+              items:
+                type: object
+                properties:
+                  estadoAnterior: { allOf: [{ $ref: '#/components/schemas/EstadoOperacion' }], nullable: true }
+                  estadoNuevo: { $ref: '#/components/schemas/EstadoOperacion' }
+                  evento: { type: string, enum: [REGISTRO, FIRMA, FIRMA_RECHAZADA, LIBERACION, CARGO_PROGRAMADO, RECHAZO_CORE, ANULACION, CADUCIDAD] }
+                  usuario: { allOf: [{ $ref: '#/components/schemas/UsuarioRef' }], nullable: true, description: null si lo generó un job }
+                  detalle: { type: string, nullable: true, description: Código del rechazo o grupo de la firma }
+                  ocurridoEn: { type: string, format: date-time }
     BandejaLiberacion:
       type: object
       properties:
@@ -1725,6 +1848,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | `MONTO_INVALIDO` | 400 | Monto < 1, no entero (texto o decimal) o mayor que 999.999.999.999.999 |
 | `FECHA_FUERA_RANGO` | 400 | Fecha de curse anterior a hoy o posterior a hoy + 15, o fuera del calendario cargado |
 | `OBLIGATORIO` · `VALOR_INVALIDO` · `LONGITUD_INVALIDA` | 400 (en `errores[]`) | Campo ausente o vacío · formato o tipo incorrecto · largo fuera de lo permitido |
+| `RANGO_INVALIDO` | 400 (en `errores[]`) | Rango de fechas con `desde` posterior a `hasta`, o más largo que lo permitido (catálogo de feriados; consulta de operaciones, 366 días) |
 | `FECHA_NO_HABIL` | 400 | Sábado, domingo o feriado |
 | `LOTE_INVALIDO` | 400 | 0 o más de 10 operaciones, o IDs repetidos |
 | `TOTP_INVALIDO` | 401 | Código incorrecto, expirado o ya usado |
@@ -1736,7 +1860,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | `SIN_PODERES` | por operación | Firmante sin grupo en la cuenta |
 | `MONTO_EXCEDIDO` | por operación | Ningún grupo del firmante cubre el monto |
 | `FIRMA_DUPLICADA` | por operación | El usuario ya firmó la operación |
-| `OPERACION_NO_ENCONTRADA` | por operación | El ID no existe o no pertenece a la empresa activa |
+| `OPERACION_NO_ENCONTRADA` | por operación / 404 | El ID no existe o no pertenece a la empresa activa. En el detalle de la consulta (HU-06) es un 404, también con un id que no es UUID |
 | `ESTADO_INVALIDO` | por operación / 409 | La operación no está en un estado que admita la acción |
 | `SERVICIO_NO_DISPONIBLE` | por operación | **Firma:** sim-firmas-poderes o la base no responden, o se agotó el plazo de 2 s del lote; la operación no cambia de estado (si no se pudo leer, `numero` y `estado` van en null). **Liberación:** se agotó el plazo de 8 s del lote, el core no se pudo contactar o respondió 404 `CUENTA_NO_ENCONTRADA` (la operación sigue FIRMADA / `SIN_CARGO`), o la base falló; si el fallo ocurrió con el cargo ya en curso (409 `CARGO_INCONSISTENTE`, o la base cayó después del cargo) la operación queda FIRMADA con `estadoCargo: EN_PROCESO`, fuera de la bandeja, para la conciliación futura |
 | `CORTE_HORARIO` | por operación | Liberación de una operación del día desde las 16:00 |
@@ -1758,7 +1882,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 | **HU-03** | **Registrar transferencia de alto valor** | Alta | 8 | ✅ Entrega 2 (PR #19): **funcionalidad de extremo a extremo** |
 | **HU-04** | **Firmar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final |
 | **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final: sin el cargo programado de las 08:00 (HU-09) ni el job de conciliación |
-| HU-06 | Consultar operaciones y ver detalle con historial | Media | 5 | Entrega final |
+| HU-06 | Consultar operaciones y ver detalle con historial | Media | 5 | ✅ Entrega final: cuentas completas, nombres desde ms-usuarios y bitácora completa |
 | HU-07 | Anular operación (debe rechazar las FIRMADA con cargo `EN_PROCESO`, nota de HU-05) | Media | 3 | Entrega final |
 | HU-08 | Caducidad automática a las 23:30 | Media | 3 | Entrega final |
 | HU-09 | Cargo programado de operaciones liberadas con fecha futura | Media | 5 | Opcional: solo si sobra tiempo (ADR-0001) |
@@ -2160,12 +2284,12 @@ Característica: Liberación de operaciones
 - Los mensajes de error coinciden con el catálogo de la sección 4.
 - La pantalla se usa sin desbordes ni scroll horizontal desde 360 px de ancho.
 
-**Implementado en HU-03.** El E2E (`frontend/e2e/registro.spec.ts`) termina en el mensaje de éxito: la consulta de la operación es de HU-06. La fecha se escribe o elige como `dd-mm-aaaa` y se envía como `yyyy-MM-dd`, sin desfase por la zona del navegador.
+**Implementado en HU-03.** El E2E (`frontend/e2e/registro.spec.ts`) termina en el mensaje de éxito. Desde HU-06, el aviso ofrece "Ver detalle" a quien tiene `CONSULTAR`, y la consulta se prueba al final de `frontend/e2e/firma.spec.ts`. La fecha se escribe o elige como `dd-mm-aaaa` y se envía como `yyyy-MM-dd`, sin desfase por la zona del navegador.
 
 **Tests**
 - **Unitarios:** `rutValidator` (válidos, inválidos, DV `K`/`k`, con y sin puntos), `fechaHabilValidator` y `RutPipe`.
 - **Componente** con Angular Testing Library: envío feliz, error 400 mapeado a un campo y botón deshabilitado.
-- **E2E** Playwright: Ana registra una operación y ve el mensaje de éxito con el número (la consulta llega con HU-06).
+- **E2E** Playwright: Ana registra una operación y ve el mensaje de éxito con el número (la consulta se prueba en `firma.spec.ts`, HU-06).
 
 **Definition of Done:** revisión de código, lint sin errores, tests en verde en CI y captura de la pantalla incorporada a la sección 1.3.
 

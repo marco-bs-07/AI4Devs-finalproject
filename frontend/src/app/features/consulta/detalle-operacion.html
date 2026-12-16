@@ -1,0 +1,117 @@
+<a class="volver" routerLink="/consulta" [queryParams]="filtrosListado">← Volver al listado</a>
+
+@switch (estado()) {
+  @case ('cargando') {
+    <p role="status">Cargando operación…</p>
+  }
+  @case ('no-encontrada') {
+    <h1>Operación no encontrada</h1>
+    <p role="alert">La operación no existe o no pertenece a la empresa activa.</p>
+  }
+  @case ('error') {
+    <p role="alert">No se pudo cargar la operación. Intente nuevamente.</p>
+    <button mat-flat-button type="button" (click)="reintentar()">Reintentar</button>
+  }
+  @case ('lista') {
+    @if (operacion(); as op) {
+      <h1>Operación N° {{ op.numero }}</h1>
+      <p class="estado">
+        <span class="etiqueta">{{ nombreEstado(op.estado) }}</span>
+        <span>{{ nombreEstadoCargo(op.estadoCargo) }}</span>
+        @if (op.motivoRechazo) {
+          <span class="motivo">Motivo: {{ nombreMotivo(op.motivoRechazo) }}</span>
+        }
+      </p>
+
+      <section aria-labelledby="titulo-datos">
+        <h2 id="titulo-datos">Datos de la transferencia</h2>
+        <dl class="datos">
+          <dt>Monto</dt>
+          <dd>{{ formatearMonto(op.monto) }}</dd>
+          <dt>Fecha de curse</dt>
+          <dd>{{ formatearFecha(op.fechaCurse) }}</dd>
+          <dt>Cuenta cargo</dt>
+          <dd>{{ op.cuentaCargo }}</dd>
+          <dt>Beneficiario</dt>
+          <dd>{{ op.nombreBeneficiario }} ({{ formatearRut(op.rutBeneficiario) }})</dd>
+          <dt>Banco abono</dt>
+          <dd>{{ op.bancoAbonoNombre }}</dd>
+          <dt>Cuenta abono</dt>
+          <dd>{{ op.cuentaAbono }}</dd>
+          <dt>Glosa</dt>
+          <dd>{{ op.glosa ?? '—' }}</dd>
+          <dt>Registrada por</dt>
+          <dd>{{ usuario(op.usuarioRegistro) }} · {{ formatearFechaHora(op.creadoEn) }}</dd>
+        </dl>
+      </section>
+
+      <section aria-labelledby="titulo-firmas">
+        <h2 id="titulo-firmas">Firmas</h2>
+        @if (op.grupoFirmaCompleta) {
+          <p>Firma completada con el grupo "{{ op.grupoFirmaCompleta }}"</p>
+        }
+        @if (op.firmas.length === 0) {
+          <p>Sin firmas</p>
+        } @else {
+          <table class="tabla">
+            <thead>
+              <tr>
+                <th scope="col">Apoderado</th>
+                <th scope="col">Resultado</th>
+                <th scope="col">Grupo completado</th>
+                <th scope="col">Fecha</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of op.firmas; track f.usuario.id) {
+                <tr>
+                  <td>{{ usuario(f.usuario) }}</td>
+                  <td>{{ f.resultado === 'COMPLETA' ? 'Completa' : 'Parcial' }}</td>
+                  <td>{{ f.grupoCompletado ?? '—' }}</td>
+                  <td>{{ formatearFechaHora(f.firmadoEn) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </section>
+
+      @if (op.usuarioLiberacion) {
+        <section aria-labelledby="titulo-liberacion">
+          <h2 id="titulo-liberacion">Liberación</h2>
+          <p>
+            {{ op.estado === 'LIBERADA' ? 'Liberada' : 'Intento de liberación' }} por
+            {{ usuario(op.usuarioLiberacion) }} · {{ formatearFechaHora(op.liberadaEn) }}
+          </p>
+        </section>
+      }
+
+      <section aria-labelledby="titulo-historial">
+        <h2 id="titulo-historial">Historial</h2>
+        @if (op.historial.length === 0) {
+          <p>Sin eventos registrados</p>
+        } @else {
+          <ol class="historial">
+            @for (e of op.historial; track $index) {
+              <li>
+                <span class="fecha">{{ formatearFechaHora(e.ocurridoEn) }}</span>
+                <span class="evento">{{ nombreEvento(e.evento) }}</span>
+                <span>
+                  @if (e.estadoAnterior && e.estadoAnterior !== e.estadoNuevo) {
+                    {{ nombreEstado(e.estadoAnterior) }} → {{ nombreEstado(e.estadoNuevo) }}
+                  } @else {
+                    {{ nombreEstado(e.estadoNuevo) }}
+                  }
+                </span>
+                <span>{{ usuario(e.usuario) }}</span>
+                @if (e.detalle) {
+                  <span class="detalle">{{ nombreMotivo(e.detalle) }}</span>
+                }
+              </li>
+            }
+          </ol>
+        }
+      </section>
+    }
+  }
+}

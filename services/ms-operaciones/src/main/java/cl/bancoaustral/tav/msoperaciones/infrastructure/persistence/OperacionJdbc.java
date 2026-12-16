@@ -5,11 +5,14 @@ import cl.bancoaustral.tav.msoperaciones.domain.EstadoCargo;
 import cl.bancoaustral.tav.msoperaciones.domain.EstadoOperacion;
 import cl.bancoaustral.tav.msoperaciones.domain.EventoHistorial;
 import cl.bancoaustral.tav.msoperaciones.domain.FechaCurse;
+import cl.bancoaustral.tav.msoperaciones.domain.Firma;
 import cl.bancoaustral.tav.msoperaciones.domain.Monto;
 import cl.bancoaustral.tav.msoperaciones.domain.MotivoRechazoCore;
 import cl.bancoaustral.tav.msoperaciones.domain.Operacion;
 import cl.bancoaustral.tav.msoperaciones.domain.Rut;
 import cl.bancoaustral.tav.msoperaciones.domain.ServicioNoDisponibleException;
+import cl.bancoaustral.tav.msoperaciones.domain.TipoEvento;
+import cl.bancoaustral.tav.msoperaciones.domain.TipoFirma;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -57,6 +60,21 @@ final class OperacionJdbc {
                 instante(rs, "creado_en"), instante(rs, "actualizado_en"), rs.getString("grupo_firma_completa"),
                 rs.getInt("version"), motivo == null ? null : MotivoRechazoCore.valueOf(motivo),
                 rs.getObject("usuario_liberacion_id", UUID.class), liberada == null ? null : liberada.toInstant());
+    }
+
+    static Firma firma(ResultSet rs, int fila) throws SQLException {
+        return new Firma(rs.getObject("id", UUID.class), rs.getObject("operacion_id", UUID.class),
+                rs.getObject("usuario_id", UUID.class), new Rut(rs.getString("rut_firmante")),
+                TipoFirma.valueOf(rs.getString("resultado")), rs.getString("grupo_completado"),
+                instante(rs, "firmado_en"));
+    }
+
+    static EventoHistorial evento(ResultSet rs, int fila) throws SQLException {
+        String anterior = rs.getString("estado_anterior");
+        return new EventoHistorial(rs.getObject("id", UUID.class), rs.getObject("operacion_id", UUID.class),
+                anterior == null ? null : EstadoOperacion.valueOf(anterior),
+                EstadoOperacion.valueOf(rs.getString("estado_nuevo")), TipoEvento.valueOf(rs.getString("evento")),
+                rs.getObject("usuario_id", UUID.class), rs.getString("detalle"), instante(rs, "ocurrido_en"));
     }
 
     static void insertarEvento(JdbcTemplate jdbc, EventoHistorial e) {

@@ -3,6 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { render, screen, within } from '@testing-library/angular';
 import userEvent from '@testing-library/user-event';
+import { Router } from '@angular/router';
+import { SesionService } from '../../core/auth/sesion.service';
 import { Registro } from './registro';
 
 /** T10: formulario de registro (spec HU-03, TAV-FE-03). */
@@ -118,6 +120,37 @@ describe('Registro', () => {
     expect(screen.getByLabelText('RUT beneficiario')).toHaveValue('');
     expect(screen.queryByText('Campo obligatorio')).not.toBeInTheDocument();
     expect(boton()).toBeDisabled();
+  });
+
+  it('con CONSULTAR, el aviso ofrece "Ver detalle" y lleva al detalle de la operación (HU-06)', async () => {
+    const { http, usuario } = await renderizar();
+    jest.spyOn(TestBed.inject(SesionService), 'tieneFuncionalidad').mockReturnValue(true);
+    const navegar = jest.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await completar(usuario);
+    await usuario.click(boton());
+    const req = http.expectOne('/api/v1/operaciones');
+    req.flush(
+      { id: 'op-1', numero: 1000, ...req.request.body },
+      { status: 201, statusText: 'Created' },
+    );
+
+    await usuario.click(await screen.findByRole('button', { name: 'Ver detalle' }));
+
+    expect(navegar).toHaveBeenCalledWith(['/consulta', 'op-1']);
+  });
+
+  it('sin CONSULTAR, el aviso solo ofrece "Cerrar"', async () => {
+    const { http, usuario } = await renderizar();
+    await completar(usuario);
+    await usuario.click(boton());
+    const req = http.expectOne('/api/v1/operaciones');
+    req.flush(
+      { id: 'op-1', numero: 1000, ...req.request.body },
+      { status: 201, statusText: 'Created' },
+    );
+
+    expect(await screen.findByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver detalle' })).not.toBeInTheDocument();
   });
 
   it('sin glosa no envía el campo', async () => {

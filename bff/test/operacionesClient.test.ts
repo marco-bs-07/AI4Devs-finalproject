@@ -485,3 +485,165 @@ describe('operacionesClient: liberación (spec HU-05, T15)', () => {
     expect((error as ProblemaHttp).problema.status).toBe(503);
   });
 });
+
+describe('operacionesClient: consulta (spec HU-06)', () => {
+  const RESUMEN = {
+    id: '0e000000-0000-4000-8000-000000000001',
+    numero: 1010,
+    cuentaCargo: '0011223344',
+    nombreBeneficiario: 'Servicios Andes SpA',
+    bancoAbonoNombre: 'Banco Cordillera',
+    monto: 120000000,
+    fechaCurse: '2026-12-14',
+    estado: 'FIRMADA',
+    estadoCargo: 'SIN_CARGO',
+  };
+  const DETALLE = {
+    ...OPERACION,
+    id: '0e000000-0000-4000-8000-000000000001',
+    grupoFirmaCompleta: 'Directorio',
+    motivoRechazo: null,
+    usuarioRegistroId: 'a-1',
+    usuarioLiberacionId: null,
+    liberadaEn: null,
+    version: 2,
+    firmas: [
+      {
+        usuarioId: 'a-3',
+        rutFirmante: '15975346-8',
+        resultado: 'COMPLETA',
+        grupoCompletado: 'Directorio',
+        firmadoEn: '2026-12-14T09:02:00-03:00',
+        interno: 'x',
+      },
+    ],
+    historial: [
+      {
+        estadoAnterior: null,
+        estadoNuevo: 'REGISTRADA',
+        evento: 'REGISTRO',
+        usuarioId: 'a-1',
+        detalle: null,
+        ocurridoEn: '2026-12-14T09:00:00-03:00',
+        id: 'interno',
+      },
+    ],
+  };
+
+  it('listar hace GET /operaciones solo con los parámetros recibidos y devuelve los campos del contrato', async () => {
+    let ruta: string | undefined;
+    const url = await servidor((req, res) => {
+      ruta = req.url;
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+        JSON.stringify({
+          contenido: [{ ...RESUMEN, version: 3 }],
+          pagina: 1,
+          tamano: 10,
+          totalElementos: 11,
+          totalPaginas: 2,
+        }),
+      );
+    });
+
+    const p = await cliente(url).listar(CTX, { estado: 'FIRMADA', pagina: '1', tamano: '10' });
+
+    expect(ruta).toBe('/operaciones?estado=FIRMADA&pagina=1&tamano=10');
+    expect(p).toEqual({
+      contenido: [RESUMEN],
+      pagina: 1,
+      tamano: 10,
+      totalElementos: 11,
+      totalPaginas: 2,
+    });
+  });
+
+  it('listar sin filtros no agrega query', async () => {
+    let ruta: string | undefined;
+    const url = await servidor((req, res) => {
+      ruta = req.url;
+      res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end('{"contenido":[],"pagina":0,"tamano":20,"totalElementos":0,"totalPaginas":0}');
+    });
+
+    await cliente(url).listar(CTX, {});
+
+    expect(ruta).toBe('/operaciones');
+  });
+
+  it('listar reenvía 400 y 403; un cuerpo fuera del contrato es 503', async () => {
+    const respuestas = [
+      [
+        400,
+        '{"status":400,"codigo":"SOLICITUD_INVALIDA","errores":[{"campo":"hasta","codigo":"RANGO_INVALIDO"}]}',
+      ],
+      [403, '{"status":403,"codigo":"SIN_FUNCIONALIDAD"}'],
+      [200, '{"contenido":"no"}'],
+    ] as const;
+    const codigos: (string | number)[] = [];
+    for (const [status, cuerpo] of respuestas) {
+      const url = await servidor((_req, res) =>
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end(cuerpo),
+      );
+      const e = await rechazo(cliente(url).listar(CTX, {}));
+      codigos.push(e.problema.status, e.problema.codigo);
+      await new Promise<void>((r) => srv!.close(() => r()));
+      srv = undefined;
+    }
+    expect(codigos).toEqual([
+      400,
+      'SOLICITUD_INVALIDA',
+      403,
+      'SIN_FUNCIONALIDAD',
+      503,
+      'SERVICIO_NO_DISPONIBLE',
+    ]);
+  });
+
+  it('detalle hace GET /operaciones/{id} y deja solo los campos del contrato', async () => {
+    let ruta: string | undefined;
+    const url = await servidor((req, res) => {
+      ruta = req.url;
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(DETALLE));
+    });
+
+    const d = await cliente(url).detalle(CTX, DETALLE.id);
+
+    expect(ruta).toBe(`/operaciones/${DETALLE.id}`);
+    expect(d).not.toHaveProperty('version');
+    expect(d.grupoFirmaCompleta).toBe('Directorio');
+    expect(d.usuarioRegistroId).toBe('a-1');
+    expect(d.firmas[0]).toEqual({
+      usuarioId: 'a-3',
+      rutFirmante: '15975346-8',
+      resultado: 'COMPLETA',
+      grupoCompletado: 'Directorio',
+      firmadoEn: '2026-12-14T09:02:00-03:00',
+    });
+    expect(d.historial[0]).not.toHaveProperty('id');
+  });
+
+  it('detalle reenvía 404 OPERACION_NO_ENCONTRADA; otro 404 o un cuerpo inválido es 503', async () => {
+    const url = await servidor((_req, res) =>
+      res
+        .writeHead(404, { 'Content-Type': 'application/problem+json' })
+        .end('{"status":404,"codigo":"OPERACION_NO_ENCONTRADA","detail":"La operación no existe"}'),
+    );
+    const e = await rechazo(cliente(url).detalle(CTX, DETALLE.id));
+    expect(e.problema).toMatchObject({ status: 404, codigo: 'OPERACION_NO_ENCONTRADA' });
+    await new Promise<void>((r) => srv!.close(() => r()));
+
+    const url2 = await servidor((_req, res) =>
+      res
+        .writeHead(404, { 'Content-Type': 'application/json' })
+        .end('{"codigo":"RECURSO_NO_ENCONTRADO"}'),
+    );
+    expect((await rechazo(cliente(url2).detalle(CTX, DETALLE.id))).problema.status).toBe(503);
+    await new Promise<void>((r) => srv!.close(() => r()));
+
+    const url3 = await servidor((_req, res) =>
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"id":"x"}'),
+    );
+    expect((await rechazo(cliente(url3).detalle(CTX, DETALLE.id))).problema.status).toBe(503);
+  });
+});

@@ -6,6 +6,7 @@ import cl.bancoaustral.tav.msusuarios.domain.Funcionalidad;
 import cl.bancoaustral.tav.msusuarios.domain.Rut;
 import cl.bancoaustral.tav.msusuarios.domain.TipoUsuario;
 import cl.bancoaustral.tav.msusuarios.domain.Usuario;
+import cl.bancoaustral.tav.msusuarios.domain.UsuarioDeEmpresa;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,6 +43,14 @@ public class UsuarioRepositoryAdapter implements UsuarioRepositoryPort {
                         ue.getEmpresa().getRazonSocial(),
                         TipoUsuario.valueOf(ue.getTipo()),
                         ue.getFuncionalidades().stream().map(Funcionalidad::valueOf).collect(Collectors.toSet())))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UsuarioDeEmpresa> usuariosDeEmpresa(UUID empresaId) {
+        return usuarios.deEmpresa(empresaId).stream()
+                .map(u -> new UsuarioDeEmpresa(u.getId(), u.getRut(), u.getNombre()))
                 .toList();
     }
 }

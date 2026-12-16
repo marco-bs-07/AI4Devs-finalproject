@@ -8,6 +8,7 @@ import cl.bancoaustral.tav.msusuarios.domain.Funcionalidad;
 import cl.bancoaustral.tav.msusuarios.domain.Rut;
 import cl.bancoaustral.tav.msusuarios.domain.TipoUsuario;
 import cl.bancoaustral.tav.msusuarios.domain.Usuario;
+import cl.bancoaustral.tav.msusuarios.domain.UsuarioDeEmpresa;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -29,6 +30,7 @@ class ListarEmpresasUseCaseTest {
                 return List.of(empresa("Inversiones Los Robles SpA"), empresa("comercial Pacífico Ltda."),
                         empresa("Banco Sur SA"), empresa("Árbol SpA"));
             }
+            public List<UsuarioDeEmpresa> usuariosDeEmpresa(UUID id) { return List.of(); }
         };
 
         var empresas = new ListarEmpresasUseCase(repo).ejecutar(UUID.randomUUID());

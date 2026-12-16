@@ -80,6 +80,7 @@ class UsuariosControllerIT {
         jdbc.update("delete from empresa where id = 'e0000000-0000-4000-8000-0000000000aa'");
         jdbc.update("delete from usuario where rut = '10000004-0'");
         jdbc.update("update usuario_empresa set activo = true where id = 'b0000000-0000-4000-8000-000000000002'");
+        jdbc.update("update usuario set activo = true where id = 'a0000000-0000-4000-8000-000000000006'");
     }
 
     ResponseEntity<JsonNode> autenticar(String cuerpoJson) {
@@ -226,6 +227,101 @@ class UsuariosControllerIT {
     void idQueNoEsUuidResponde400() {
         var r = http.exchange("/usuarios/no-es-uuid/empresas", HttpMethod.GET,
                 new HttpEntity<>(conToken(tokenDe(ANA, "12345678-5"))), JsonNode.class);
+
+        assertThat(r.getStatusCode().value()).isEqualTo(400);
+    }
+
+    // --- usuarios de la empresa (HU-06) ---
+
+    static final UUID LOS_ROBLES = UUID.fromString("e0000000-0000-4000-8000-000000000001");
+    static final UUID PACIFICO = UUID.fromString("e0000000-0000-4000-8000-000000000002");
+
+    String tokenEnEmpresa(UUID usuario, String rut, UUID empresa, Set<String> funcionalidades) {
+        return jwt.firmar(new ContextoUsuario(usuario, rut, empresa, "76123456-0", "DELEGADO", funcionalidades));
+    }
+
+    ResponseEntity<JsonNode> usuariosDe(String empresa, String token) {
+        return http.exchange("/empresas/" + empresa + "/usuarios", HttpMethod.GET,
+                new HttpEntity<>(conToken(token)), JsonNode.class);
+    }
+
+    @Test
+    void usuariosDeLosRoblesConIdRutYNombreOrdenadosPorNombre() {
+        var r = usuariosDe(LOS_ROBLES.toString(),
+                tokenEnEmpresa(ANA, "12345678-5", LOS_ROBLES, Set.of("REGISTRAR", "CONSULTAR")));
+
+        assertThat(r.getStatusCode().value()).isEqualTo(200);
+        assertThat(r.getBody()).hasSize(6);
+        var ana = r.getBody().get(0);
+        assertThat(ana.get("id").asText()).isEqualTo(ANA.toString());
+        assertThat(ana.get("rut").asText()).isEqualTo("12345678-5");
+        assertThat(ana.get("nombre").asText()).isEqualTo("Ana Delegada");
+        // Solo id, rut y nombre: nada de email, hash ni estado
+        r.getBody().forEach(u -> assertThat(u.properties()).extracting(java.util.Map.Entry::getKey)
+                .containsExactlyInAnyOrder("id", "rut", "nombre"));
+    }
+
+    @Test
+    void usuariosDePacificoSoloTraeASusUsuarios() {
+        var r = usuariosDe(PACIFICO.toString(), tokenEnEmpresa(ELENA, "18765432-7", PACIFICO, Set.of("CONSULTAR")));
+
+        assertThat(r.getStatusCode().value()).isEqualTo(200);
+        assertThat(r.getBody()).hasSize(1);
+        assertThat(r.getBody().get(0).get("id").asText()).isEqualTo(ELENA.toString());
+    }
+
+    @Test
+    void incluyeUsuariosYRelacionesInactivosParaNoPerderLosNombresDelHistorial() {
+        jdbc.update("update usuario_empresa set activo = false where id = 'b0000000-0000-4000-8000-000000000002'");
+        jdbc.update("update usuario set activo = false where id = 'a0000000-0000-4000-8000-000000000006'");
+
+        var r = usuariosDe(LOS_ROBLES.toString(),
+                tokenEnEmpresa(ANA, "12345678-5", LOS_ROBLES, Set.of("CONSULTAR")));
+
+        assertThat(r.getBody()).hasSize(6);
+    }
+
+    @Test
+    void otraEmpresaQueLaActivaDa403() {
+        var r = usuariosDe(PACIFICO.toString(), tokenEnEmpresa(ANA, "12345678-5", LOS_ROBLES, Set.of("CONSULTAR")));
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+        assertThat(r.getBody().get("codigo").asText()).isEqualTo("ACCESO_DENEGADO");
+    }
+
+    @Test
+    void sinConsultarDa403() {
+        var r = usuariosDe(LOS_ROBLES.toString(), tokenEnEmpresa(ELENA, "18765432-7", LOS_ROBLES, Set.of("FIRMAR")));
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+        assertThat(r.getBody().get("codigo").asText()).isEqualTo("ACCESO_DENEGADO");
+    }
+
+    @Test
+    void sinEmpresaActivaDa403() {
+        var r = usuariosDe(LOS_ROBLES.toString(), tokenDe(ANA, "12345678-5"));
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test
+    void tokenDeServicioNoSirveParaLosUsuariosDeLaEmpresa() {
+        var r = usuariosDe(LOS_ROBLES.toString(), jwt.firmarDeServicio());
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+        assertThat(r.getBody().get("codigo").asText()).isEqualTo("ACCESO_DENEGADO");
+    }
+
+    @Test
+    void sinTokenDa401() {
+        var r = usuariosDe(LOS_ROBLES.toString(), null);
+
+        assertThat(r.getStatusCode().value()).isEqualTo(401);
+    }
+
+    @Test
+    void empresaQueNoEsUuidDa400() {
+        var r = usuariosDe("no-es-uuid", tokenEnEmpresa(ANA, "12345678-5", LOS_ROBLES, Set.of("CONSULTAR")));
 
         assertThat(r.getStatusCode().value()).isEqualTo(400);
     }

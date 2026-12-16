@@ -4,7 +4,9 @@ import { firmar, iniciarSesion, ultimaFechaHabil } from './soporte';
 /**
  * T15 (HU-04): firma conjunta del grupo Directorio. Ana registra $120.000.000 (por la API del BFF), Carla firma
  * (firma parcial) y Diego completa (firmada, grupo "Directorio"). Cada uno usa la clave de su token virtual.
- * Se usa la última fecha hábil del rango para no depender del corte de las 16:00.
+ * Se usa la última fecha hábil del rango para no depender del corte de las 16:00. Al final, Ana la consulta
+ * (HU-06): se extiende este spec en vez de crear otro que vuelva a firmar con Carla y Diego, porque competiría por
+ * el mismo paso de la clave dinámica con los E2E de firma y liberación.
  */
 test.setTimeout(120_000);
 
@@ -42,4 +44,29 @@ test('Carla y Diego firman en conjunto una operación de $120.000.000 (grupo Dir
   const diego = await iniciarSesion(browser, '16.482.937-5', 'Diego Apoderado');
   const resultadoDiego = await firmar(diego, numero);
   await expect(resultadoDiego).toContainText('Firmada (grupo "Directorio")');
+
+  // HU-06 (TAV-QA-04): Ana consulta las FIRMADAS, busca la operación por su número y abre el detalle
+  await ana.goto('/consulta');
+  await ana.getByRole('combobox', { name: 'Estado' }).click();
+  await ana.getByRole('option', { name: 'Firmada', exact: true }).click();
+  await ana.getByRole('button', { name: 'Buscar' }).click();
+  await expect(ana).toHaveURL(/estado=FIRMADA/);
+  await ana.getByRole('link', { name: `Ver detalle de la operación ${numero}` }).click();
+
+  await expect(ana.getByRole('heading', { name: `Operación N° ${numero}` })).toBeVisible();
+  await expect(ana.getByText('Firma completada con el grupo "Directorio"')).toBeVisible();
+  const firmas = ana.getByRole('region', { name: 'Firmas' }).getByRole('row');
+  await expect(firmas).toHaveCount(3);
+  await expect(firmas.nth(1)).toContainText('Carla Apoderada (15.975.346-8)');
+  await expect(firmas.nth(2)).toContainText('Diego Apoderado (16.482.937-5)');
+  await expect(firmas.nth(2)).toContainText('Directorio');
+  const historial = ana.getByRole('region', { name: 'Historial' }).getByRole('listitem');
+  await expect(historial).toHaveCount(3);
+  await expect(historial.nth(0)).toContainText('Ana Delegada');
+  await expect(historial.nth(2)).toContainText('Firma parcial → Firmada');
+  await expect(ana.getByText('0011223344')).toBeVisible();
+
+  // Volver conserva el filtro
+  await ana.getByRole('link', { name: '← Volver al listado' }).click();
+  await expect(ana).toHaveURL(/\/consulta\?estado=FIRMADA/);
 });

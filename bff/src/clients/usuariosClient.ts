@@ -1,4 +1,5 @@
 import { problema, problemaReenviable, ProblemaHttp, type Problema } from '../domain/problema';
+import type { UsuarioDeEmpresa } from '../domain/consulta';
 import type { Funcionalidad, TipoUsuario } from '../domain/sesion';
 import type { ContextoInterno, FirmadorJwtInterno } from '../seguridad/jwtInterno';
 
@@ -37,6 +38,11 @@ export interface UsuariosClient {
    * Cualquier otra respuesta → 503 (nunca se da por bueno un código dudoso).
    */
   validarTotp(contexto: ContextoInterno, codigo: string): Promise<boolean>;
+  /**
+   * Usuarios de la empresa activa, con id, RUT y nombre (HU-06, decisión D2). Cualquier falla → 503: quien llama
+   * decide si degrada.
+   */
+  usuariosDeEmpresa(contexto: ContextoInterno): Promise<UsuarioDeEmpresa[]>;
 }
 
 const esCodigoTotp = (c: unknown): c is CodigoTotp => {
@@ -160,6 +166,29 @@ export function crearUsuariosClient(
       // El código del usuario nunca va a la causa (que sí se registra)
       throw noDisponible(
         `totp/validar HTTP ${r.status} ${typeof cuerpo?.codigo === 'string' ? cuerpo.codigo : ''}`.trim(),
+      );
+    },
+
+    async usuariosDeEmpresa(contexto) {
+      const r = await llamar(
+        `/empresas/${encodeURIComponent(contexto.empresaId ?? '')}/usuarios`,
+        firmador.deUsuario(contexto),
+      );
+      const cuerpo = (await r.json().catch(() => null)) as unknown;
+      if (
+        r.status === 200 &&
+        Array.isArray(cuerpo) &&
+        cuerpo.every(
+          (u) =>
+            typeof u?.id === 'string' &&
+            typeof u?.rut === 'string' &&
+            typeof u?.nombre === 'string',
+        )
+      ) {
+        return (cuerpo as UsuarioDeEmpresa[]).map(({ id, rut, nombre }) => ({ id, rut, nombre }));
+      }
+      throw noDisponible(
+        `empresas/usuarios HTTP ${r.status} ${(cuerpo as Problema | null)?.codigo ?? ''}`.trim(),
       );
     },
   };

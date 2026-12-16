@@ -1,0 +1,111 @@
+<header class="cabecera">
+  <h1>Consultar operaciones</h1>
+</header>
+
+<form class="filtros" [formGroup]="form" (ngSubmit)="buscar()" aria-label="Filtros de la consulta">
+  <mat-form-field>
+    <mat-label>Estado</mat-label>
+    <mat-select formControlName="estado">
+      <mat-option value="">Todos</mat-option>
+      @for (e of estados; track e) {
+        <mat-option [value]="e">{{ nombreEstado(e) }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field>
+    <mat-label>Curse desde</mat-label>
+    <input
+      matInput
+      formControlName="desde"
+      [matDatepicker]="selectorDesde"
+      placeholder="dd-mm-aaaa"
+    />
+    <mat-datepicker-toggle matIconSuffix [for]="selectorDesde" />
+    <mat-datepicker #selectorDesde />
+  </mat-form-field>
+
+  <mat-form-field>
+    <mat-label>Curse hasta</mat-label>
+    <input
+      matInput
+      formControlName="hasta"
+      [matDatepicker]="selectorHasta"
+      placeholder="dd-mm-aaaa"
+      aria-describedby="error-rango"
+    />
+    <mat-datepicker-toggle matIconSuffix [for]="selectorHasta" />
+    <mat-datepicker #selectorHasta />
+  </mat-form-field>
+
+  <div class="acciones">
+    <button mat-button type="button" (click)="limpiar()">Limpiar</button>
+    <button mat-flat-button type="submit" [disabled]="form.invalid">Buscar</button>
+  </div>
+</form>
+@if (form.hasError('rango')) {
+  <p id="error-rango" role="alert" class="error">
+    La fecha "desde" no puede ser posterior a la fecha "hasta"
+  </p>
+} @else if (form.hasError('rangoExcedido')) {
+  <p id="error-rango" role="alert" class="error">El rango de fechas no puede superar 366 días</p>
+}
+
+@switch (estado()) {
+  @case ('cargando') {
+    <p role="status">Cargando operaciones…</p>
+  }
+  @case ('error') {
+    <p role="alert">No se pudo cargar la consulta. Intente nuevamente.</p>
+    <button mat-flat-button type="button" (click)="reintentar()">Reintentar</button>
+  }
+  @case ('lista') {
+    @if (pagina(); as p) {
+      @if (p.contenido.length === 0) {
+        <p class="vacia">No hay operaciones para los filtros indicados</p>
+      } @else {
+        <table class="consulta">
+          <thead>
+            <tr>
+              <th scope="col">N° Op.</th>
+              <th scope="col">Curse</th>
+              <th scope="col">Beneficiario</th>
+              <th scope="col">Banco</th>
+              <th scope="col">Cuenta cargo</th>
+              <th scope="col" class="numero">Monto</th>
+              <th scope="col">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (op of p.contenido; track op.id) {
+              <tr>
+                <td>
+                  <a
+                    [routerLink]="['/consulta', op.id]"
+                    [state]="{ filtros: queryActual() }"
+                    [attr.aria-label]="'Ver detalle de la operación ' + op.numero"
+                    >{{ op.numero }}</a
+                  >
+                </td>
+                <td>{{ formatearFecha(op.fechaCurse) }}</td>
+                <td>{{ op.nombreBeneficiario }}</td>
+                <td>{{ op.bancoAbonoNombre }}</td>
+                <td>{{ op.cuentaCargo }}</td>
+                <td class="numero">{{ formatearMonto(op.monto) }}</td>
+                <td>{{ nombreEstado(op.estado) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+      <mat-paginator
+        [length]="p.totalElementos"
+        [pageIndex]="p.pagina"
+        [pageSize]="tamanoActual()"
+        [pageSizeOptions]="tamanos"
+        (page)="cambiarPagina($event)"
+        aria-label="Páginas de la consulta"
+      />
+    }
+  }
+}

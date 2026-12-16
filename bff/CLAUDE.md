@@ -35,6 +35,7 @@ src/
 - **Clientes:** `fetch` nativo con `AbortSignal.timeout(3000)` (`TIMEOUT_SERVICIOS_MS`). ms-operaciones usa 10 s (`TIMEOUT_OPERACIONES_MS`): consulta en secuencia a tres servicios. La liberación usa 20 s (`TIMEOUT_LIBERACION_MS`): el lote corta a los 8 s, más el cargo y la reversa de la operación en curso (HU-05).
   - Los problemas RFC 7807 del servicio se reenvían con su `status`.
   - Un timeout o caída → 503 `SERVICIO_NO_DISPONIBLE`.
+  - Excepción (HU-06): el detalle de una operación pide en paralelo los usuarios de la empresa a ms-usuarios para mostrar nombres; si esa llamada falla, el detalle se responde igual, sin nombres.
   - Nunca se filtra el stack trace.
 - **Hora:** cualquier lógica de fecha usa `now()` inyectable (`domain/reloj.ts`), con zona `America/Santiago`.
 - **Logs:** `pino` + `pino-http`. Se redactan `password`, `totp`, `cookie`, `authorization` y las cuentas.

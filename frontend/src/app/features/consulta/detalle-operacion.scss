@@ -1,0 +1,62 @@
+:host {
+  display: block;
+}
+
+.volver {
+  display: inline-block;
+  margin-bottom: 0.5rem;
+}
+
+.estado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+
+  .etiqueta {
+    font-weight: 600;
+  }
+
+  .motivo {
+    color: #b3261e;
+  }
+}
+
+.datos {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 1.5rem;
+
+  dt {
+    font-weight: 500;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.tabla {
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid rgb(0 0 0 / 12%);
+    text-align: left;
+  }
+}
+
+.historial li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.25rem 0;
+
+  .evento {
+    font-weight: 500;
+  }
+
+  .detalle {
+    font-style: italic;
+  }
+}

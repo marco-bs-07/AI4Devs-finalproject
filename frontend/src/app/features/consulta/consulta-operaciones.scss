@@ -1,0 +1,40 @@
+:host {
+  display: block;
+}
+
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1rem;
+
+  .acciones {
+    display: flex;
+    gap: 0.5rem;
+  }
+}
+
+.consulta {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid rgb(0 0 0 / 12%);
+    text-align: left;
+  }
+
+  .numero {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.error {
+  color: #b3261e;
+}
+
+.vacia {
+  margin-top: 1.5rem;
+}
