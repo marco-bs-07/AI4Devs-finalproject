@@ -358,6 +358,12 @@ Prompts clave de la etapa 2 (desarrollo), agrupados por fase. Cada HU se impleme
 
 #### 8.0 Harness (contexto avanzado)
 
+**Herramientas y modelos de la etapa 2:**
+- **Claude Code** con el modelo **Claude Opus 5.5**, en la extensión de VS Code sobre WSL 2 (Ubuntu).
+- El asistente ejecuta los comandos él mismo: Maven, npm, Docker Compose, Playwright y la CLI `gh` (issues, Project, PR). Marco revisa cada PR en GitHub y hace el merge.
+- **Subagentes:** `analista-qa` y `revisor-adversarial` corren en paralelo al trabajo principal, con un contexto limpio. Así la revisión no hereda los supuestos de quien escribió el código.
+- **Memoria entre sesiones:** un `CLAUDE.md` personal y resúmenes de sesión **fuera del repo**, cada uno con un "punto de retome". Cada sesión empieza con un prompt corto ("retoma la sesion de ayer").
+
 Antes de escribir código se definió el *harness* con el que el asistente trabaja en el repo:
 - **`CLAUDE.md`** en la raíz y uno por capa (`frontend/`, `bff/` y `services/`). Fijan la fuente de verdad, el idioma, el flujo de ramas y PR, las reglas de verificación no negociables y las reglas de dominio (hora de Chile, montos enteros, RUT) y de seguridad.
 - **Skills** (`.claude/skills/`): `implementar-hu` (flujo SDD completo), `nuevo-microservicio`, `registrar-prompt` y `cerrar-entrega`.
@@ -451,3 +457,102 @@ el mensaje "Resultado del cargo en verificacion, no reintente" me parece correct
 
 **Resultado:** vía la skill `implementar-hu`, el `revisor-adversarial` aprobó el PR #28 con cambios y 13 hallazgos. Dos de ellos (2 y 6) señalaban mensajes engañosos en los casos en que el cargo queda indeterminado (`EN_PROCESO`). Si el cargo se aplicó pero no se pudo guardar, o el core respondió un cargo inconsistente, la pantalla decía "intente nuevamente", aunque la operación ya no vuelve a la bandeja y el dinero puede estar cargado. Si la reversa fallaba, decía "se instruyó su reversa", como si no hubiera habido cargo. El asistente dejó los mensajes de la spec y propuso uno propio. Con la respuesta de Marco, ms-operaciones usa "Resultado del cargo en verificación, no reintente" en esos tres casos, sin cambiar el código de rechazo. El 404 conserva "intente nuevamente", porque esa operación sí vuelve a la bandeja.
 **Criterio humano:** el asistente no cambió por su cuenta un texto ya aprobado en la puerta 1: lo trató como una decisión de negocio. Marco eligió cambiarlo en el mismo PR, antes del merge, en lugar de dejarlo como riesgo documentado, y aprobó el texto propuesto. Ese mismo PR fija otras decisiones de la puerta 1 que salieron de él. Por ejemplo, los saldos de todas las cuentas van como encabezado del panel (*"al inicio del panel, como si fuese un titulo, ahi se deben mostrar los saldos por cada cuenta de cargo."*). Las demás decisiones están en el readme §7 (PR 9).
+
+#### 8.3 Implementación (código y datos)
+
+Después de la puerta 1, el asistente implementa ticket por ticket sin pedir permiso: código, tests, commits y PR. Marco revisa el resultado en el PR y corrige con observaciones de negocio. Las tres de esta sección cambiaron datos o reglas que el asistente había dado por buenos.
+
+**Prompt 1:** HU-11 (catálogo de feriados): un feriado que faltaba.
+
+```text
+1.- sobre el archivo sql de feriados:
+Falta agregar el dia17-sept
+
+espero ese cambio para el merge, avisame cuando este corregido.
+```
+
+**Resultado:** el asistente agregó el 17 de septiembre en la semilla de ms-feriados para 2026 y 2027 y actualizó los tests que dependían del calendario. Marco hizo el merge del PR #17 después de la corrección.
+**Criterio humano:** la semilla de feriados que generó el asistente pasaba todos los tests y la revisión adversarial, pero estaba incompleta para Chile: faltaba el feriado adicional de Fiestas Patrias. Solo alguien que conoce el negocio lo detecta. Marco condicionó el merge a la corrección (readme §7, PR 2).
+
+**Prompt 2:** HU-12a (simulador del core de cuentas): formato del RUT y reglas del cargo.
+
+```text
+revisé el archivo HU-12a-core-cuentas.md
+Tengo una sola observación, los rut no se manejan con puntos ni guiones.
+
+Sobre los puntos que debo decidir:
+1.- Cuenta que no responde 
+Si el servicio no responde, NO aplica el cargo.
+
+2.- Cuenta bloqueada en el catálogo
+El escenario que se podria dar es el siguiente:
+Cuado se realió el registro, la cuenta estaba activa, pero cuando el usuario fue a liberar la operación, esa cuenta estaba bloqueada, el servicio que "valida" esa condición es el servicio core que realiza el cargo, eso se controla en el core de cuentas corrientes.
+
+3.- Quién ve el catálogo de cuentas con saldos
+no me queda claro el caso que planteas, sé mas detallado.
+El saldo de la cuenta solo se visualiza en la acción de liberar, en el registro y firma no se considera el saldo.
+
+4.- Reversa sobre una cuenta que se bloqueó después del cargo
+es muy raro ese caso, diria que casi imposible, si la cuenta permitió el cargo, debe permitir una reversa.
+Descarta esa condición.
+```
+
+**Resultado:** la spec de HU-12a fijó que un timeout del core no aplica el cargo, que el catálogo de cuentas no filtra por estado (el bloqueo lo rechaza el core al cargar, con `CUENTA_BLOQUEADA`), que el saldo solo se muestra al liberar y que la reversa siempre se permite. Esas reglas se usaron después en la liberación (HU-05).
+**Criterio humano:** Marco simplificó el simulador con su experiencia en el banco: descartó un caso que el asistente quería modelar (la reversa sobre una cuenta bloqueada después del cargo) y puso cada control en el sistema que lo hace en la realidad (el bloqueo, en el core). Sobre el RUT, el asistente explicó que el formato con guion ya era el del readme y del resto de los servicios, y Marco lo aceptó en el mensaje siguiente (*"sobre el rut, dejalo como esta, que acepte guion"*).
+
+**Prompt 3:** HU-07 y HU-08 (anulación y caducidad): qué pasa con una LIBERADA cuyo cargo programado no se ejecutó.
+
+```text
+listo el pr #34.
+
+sobre tu consulta de D5, la respuesta es SI, tambien caducan
+```
+
+**Resultado:** en HU-07 Marco había decidido que una LIBERADA con el cargo `PENDIENTE` no se anula (*"si el proceso que debe procesar el cargo no se ejecuta, esa operacion va a quedar en estado liberada y al fin del dia será caducada"*). Al cerrar HU-07, el asistente le pidió confirmar esa regla (la D5) antes de especificar HU-08, porque el issue #13 decía lo contrario ("una LIBERADA de hoy no cambia"). Con la respuesta, el job de las 23:30 también caduca esas operaciones, deja su cargo en `SIN_CARGO` y registra en el historial "Cargo no ejecutado". En la puerta 1 de HU-08 Marco aprobó además que caduquen las rezagadas y que una FIRMADA con el cargo `EN_PROCESO` no caduque.
+**Criterio humano:** la regla salió de una frase de Marco en otra HU, no del readme ni del issue. El asistente no la aplicó por su cuenta: la confirmó antes de escribir código y corrigió el readme (F7, RN-21, diagrama de estados) en el mismo PR.
+
+#### 8.4 Tests y CI
+
+Las reglas de verificación del `CLAUDE.md` exigen evidencia ejecutada antes de declarar algo terminado: los totales de cada suite, el stack `healthy` y el E2E cuando hay UI. Cada PR incluye una tabla criterio → test con el resultado. Los tests unitarios y de integración (Testcontainers + WireMock) corren en el CI, y el E2E (Playwright), en local.
+
+**Prompt 1:** un aviso de GitHub Actions en rojo después de la entrega 2.
+
+```text
+luego de los commit y despliegues, me legó un correo con los action de github, y uno de los servicios estaba con error (ms-operaciones).
+Te dejo el link directo del action, necesito que lo revises y me digas de que se trata.
+https://github.com/marco-bs-07/AI4Devs-finalproject/actions/runs/49207666840
+```
+
+**Resultado:** el asistente leyó el log con `gh` y explicó que no era un fallo de código: el wrapper de Maven no pudo descargar sus dependencias. Con el visto bueno de Marco (*"si, ejecuta el job fallido"*) relanzó el job, que pasó en verde. Después atacó la causa de fondo en el PR #21: Maven Central respondía 429 porque la caché era una sola para toda la matriz de servicios. Se separó por servicio, con reintentos y `max-parallel: 3`. Al correr ese PR apareció una **bomba de tiempo** en dos tests del BFF, que firmaban un JWT con un reloj fijo y lo verificaban con la hora real. Ahora verifican con el mismo reloj.
+**Criterio humano:** Marco no aceptó un CI en rojo aunque la entrega ya estuviera enviada, y pidió el diagnóstico antes de tocar nada. El reintento solo resolvía el síntoma: la causa y la bomba de tiempo quedaron corregidas y documentadas (readme §7, PR 5).
+
+**Prompt 2:** HU-08 (caducidad): aprobación de la spec y ejecución autónoma hasta el PR.
+
+```text
+apruebo las spec, continua con tus tareas
+```
+
+**Resultado:** con un único prompt, el asistente implementó los 4 tickets y los tests:
+- dominio con 135 casos (matriz estado × cargo × fecha y horas de Chile en verano e invierno);
+- caso de uso con un repositorio en memoria;
+- IT contra PostgreSQL;
+- IT de concurrencia con puntos de espera en los puertos.
+
+Además levantó el stack, corrió el E2E y probó el job en el stack real con dos instancias extra y el cron cada minuto: ShedLock dejó correr una sola. El `revisor-adversarial` aprobó con cambios y encontró tres huecos en los tests:
+- ningún test comprobaba que Spring programara el job;
+- el test de las 23:30 repetidas del cambio de hora de abril simulaba otro día;
+- faltaba el caso en que la caducidad gana y la firma llega después.
+
+Los tres se corrigieron antes del PR #35. Evidencia: 431 unitarios + 229 IT en ms-operaciones, 191 en el frontend y E2E 10/10.
+**Criterio humano:** el criterio de Marco está en el harness más que en el prompt. Por sus reglas, el asistente no declara nada terminado sin evidencia ejecutada, y un segundo agente con contexto limpio revisa los tests. Esa revisión encontró que el test del cambio de hora pasaba por la razón equivocada.
+
+#### 8.5 Alcance y cierre
+
+**Prompt 1:** HU-09 (cargo programado de las 08:00) queda fuera.
+
+```text
+listo el pr #36.  Sobre dejar fuera la HU-09 fuera, me parece bien, dejemosla fuera
+```
+
+**Resultado:** el readme marca HU-09 como fuera de la entrega final. Las operaciones liberadas con fecha futura quedan con el cargo `PENDIENTE` y, si llega su fecha de curse sin cargo, la caducidad de las 23:30 (HU-08) las deja en CADUCADA con "Cargo no ejecutado".
+**Criterio humano:** con el plazo del 18-12, el asistente recomendó cerrar la entrega en vez de sumar una HU opcional, y Marco lo aceptó. La decisión de HU-08 sobre las LIBERADA con el cargo pendiente hace que el recorte no deje operaciones en un estado inconsistente.
