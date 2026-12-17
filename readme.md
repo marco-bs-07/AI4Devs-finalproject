@@ -34,16 +34,29 @@ El proyecto se ejecuta **solo en local** mediante Docker Compose. Una vez levant
 - Bandeja de firma: `http://localhost:4200/firma`, con la sesión de un apoderado con `FIRMAR` (HU-04)
 - Consulta de operaciones: `http://localhost:4200/consulta`, con la sesión de un usuario con `CONSULTAR` (HU-06)
 
-> **Estado de la entrega 2 (2026-12-14).** Construido y probado:
-> - TEC-01: los 9 contenedores conectados.
-> - HU-01: login, sesión y menú perfilado. HU-02 en su versión mínima: sin selector, la empresa activa es la primera por razón social.
-> - HU-11: catálogos de feriados y bancos.
-> - HU-12a: simulador del core de cuentas.
-> - **HU-03: registro de una transferencia**, la funcionalidad de extremo a extremo de esta entrega.
->
-> Las secciones 2 a 6 describen el **diseño objetivo** del producto completo. Lo que todavía no existe se marca con la HU que lo construye (por ejemplo, "HU-04"), y el backlog de la §5 tiene una columna de estado.
+- Bandeja de liberación: `http://localhost:4200/liberacion` y registro: `http://localhost:4200/registro`, con la sesión de un delegado (Ana)
 
-> El video demostrativo del flujo completo se adjuntará en la entrega final.
+> **Estado de la entrega final (2026-12-16).** Construido y probado, de extremo a extremo:
+> - TEC-01: los 9 contenedores conectados con Docker Compose.
+> - HU-01: login, sesión y menú perfilado. HU-02 en su **versión mínima** (decisión de Marco): sin selector, la empresa activa es la primera por razón social.
+> - HU-03: registro de una transferencia.
+> - HU-04: firma individual o en lote con la clave dinámica (TOTP) y los poderes de sim-firmas-poderes (HU-12b).
+> - HU-05: liberación individual o en lote con cargo en el core, corte de las 16:00 y reversa por timeout.
+> - HU-06: consulta con filtros y detalle con firmas e historial.
+> - HU-07: anulación desde el detalle.
+> - HU-08: caducidad automática a las 23:30 (job con ShedLock).
+> - HU-10: token virtual web. HU-11 y HU-12a/b: catálogos y simuladores.
+>
+> **Fuera de esta entrega:** HU-09 (cargo programado de las 08:00), la conciliación de cargos, el selector de empresa (HU-02 completa) y la CLI del token (ADR-0001).
+>
+> **Tests:** 1.140 en los servicios Java (unitarios + integración con Testcontainers), 375 en el BFF, 191 en el frontend y 10 E2E con Playwright.
+>
+> Las secciones 2 a 6 describen lo construido. Las desviaciones del diseño original están anotadas en cada sección y en los "Avance" de los tickets.
+
+**Evidencia de funcionamiento:**
+- **Video demostrativo:** *(enlace pendiente)*
+- Capturas del portal en la [§1.3](#13-diseño-y-experiencia-de-usuario).
+- Puesta en marcha reproducible desde un clon limpio ([§1.4](#14-instrucciones-de-instalación)), con los usuarios semilla y el E2E.
 
 ### 0.5. URL o archivo comprimido del repositorio
 
@@ -92,7 +105,7 @@ Un mismo usuario puede pertenecer a **varias empresas**, con un tipo (delegado o
 
 **F1. Inicio de sesión y selección de empresa**
 - Login con RUT y contraseña.
-- Si el usuario pertenece a varias empresas, elige con cuál trabajar. Puede cambiar de empresa sin cerrar sesión. *(Entrega 2: versión mínima de HU-02, sin selector. La empresa activa es la primera por razón social.)*
+- Si el usuario pertenece a varias empresas, elige con cuál trabajar. Puede cambiar de empresa sin cerrar sesión. *(HU-02 quedó en su **versión mínima** también en la entrega final (decisión de Marco del 2026-12-16): sin selector, la empresa activa es la primera por razón social.)*
 - El menú se construye según las funcionalidades del usuario **en la empresa activa**.
 
 **F2. Registro de transferencia** (funcionalidad `REGISTRAR`)
@@ -227,7 +240,17 @@ Junto al estado de la operación se guarda el **estado del cargo** (`SIN_CARGO`,
 
 ### **1.3. Diseño y experiencia de usuario:**
 
-> Las capturas y el videotutorial se incorporarán en la entrega final. En esta etapa se define el flujo de navegación y los wireframes de baja fidelidad.
+> Capturas del portal construido (entrega final, datos semilla y operaciones creadas por el E2E). Después se mantienen el flujo de navegación y los wireframes de la etapa de definición.
+
+#### Capturas
+
+| | |
+|---|---|
+| ![Login con RUT y contraseña](docs/capturas/01-login.png) **Login** (HU-01) | ![Inicio con el menú perfilado de Ana](docs/capturas/02-inicio-menu.png) **Inicio y menú perfilado** de Ana, delegada (HU-01/02) |
+| ![Formulario de registro](docs/capturas/03-registro.png) **Registro de transferencia** (HU-03) | ![Bandeja de firma de Carla](docs/capturas/04-bandeja-firma.png) **Bandeja de firma** de Carla, apoderada (HU-04) |
+| ![Diálogo de la clave dinámica](docs/capturas/05-firma-clave-dinamica.png) **Firma con clave dinámica** (HU-04) | ![Token virtual de Carla](docs/capturas/06-token-virtual.png) **Token virtual** (HU-10) |
+| ![Bandeja de liberación con saldos](docs/capturas/07-bandeja-liberacion.png) **Bandeja de liberación**, con los saldos y el corte de las 16:00 (HU-05) | ![Consulta de operaciones](docs/capturas/08-consulta.png) **Consulta de operaciones** (HU-06) |
+| ![Detalle con firmas e historial](docs/capturas/09-detalle-historial.png) **Detalle** con firmas, liberación e historial (HU-06) | |
 
 #### Flujo de navegación
 
@@ -246,7 +269,7 @@ flowchart LR
     H --> H1[Detalle + historial] --> H2[Anular]
 ```
 
-> Entrega 2: la selección de empresa todavía no existe (HU-02 mínima). El login lleva directo al inicio con la primera empresa por razón social, y las opciones aún no construidas abren la página "en construcción".
+> La selección de empresa no existe (HU-02 mínima, también en la entrega final). El login lleva directo al inicio con la primera empresa por razón social. Todas las opciones del menú están construidas.
 
 #### Wireframes
 
@@ -395,7 +418,7 @@ Contraseña de todos los usuarios de demo: `Austral2026!`.
 | 18.765.432-7 | Elena Apoderada | Los Robles / Comercial Pacífico | Apoderado / Delegado | FIRMAR / REGISTRAR, CONSULTAR | Grupo individual "Jefatura", límite $5.000.000 (monto excedido). Usuario multiempresa |
 | 9.876.543-3 | Felipe Sinpoder | Los Robles | Apoderado | FIRMAR, CONSULTAR | Sin grupo en las cuentas (sin poderes) |
 
-> Los grupos de poder de la columna **Escenario** se cargan en sim-firmas-poderes (HU-12b) **en las 4 cuentas de Los Robles** (`0011223344` a `0011223347`), para poder firmar también las operaciones de los escenarios de saldo insuficiente, bloqueo y timeout de HU-05. Comercial Pacífico no tiene grupos, porque no tiene apoderados: firmar sus operaciones da `SIN_PODERES`. En la entrega 2, Elena entra siempre con Comercial Pacífico (como delegada, con REGISTRAR), porque aún no hay cambio de empresa.
+> Los grupos de poder de la columna **Escenario** se cargan en sim-firmas-poderes (HU-12b) **en las 4 cuentas de Los Robles** (`0011223344` a `0011223347`), para poder firmar también las operaciones de los escenarios de saldo insuficiente, bloqueo y timeout de HU-05. Comercial Pacífico no tiene grupos, porque no tiene apoderados: firmar sus operaciones da `SIN_PODERES`. Elena entra siempre con Comercial Pacífico (como delegada, con REGISTRAR), porque no hay cambio de empresa (HU-02 mínima).
 
 | Empresa | RUT | Cuentas (core) |
 |---|---|---|
@@ -552,7 +575,7 @@ flowchart TB
 
 | Componente | Tecnología | Responsabilidad | Datos de los que es dueño |
 |---|---|---|---|
-| **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, selección de empresa, menú perfilado, registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
+| **frontend** | Angular 20 (standalone components, Signals, Reactive Forms), Angular Material, nginx | UI del portal: login, menú perfilado (sin selección de empresa: HU-02 mínima), registro, bandejas de firma y liberación, consulta y token virtual. Validaciones de formulario (RUT, fechas hábiles, montos). | — |
 | **bff** | Node.js 22, Express, TypeScript, `jsonwebtoken`, `zod`, `helmet`, `pino` (sin `express-rate-limit`: recorte ADR-0001) | Login y emisión de la sesión (JWT en cookie httpOnly), empresa activa, menú, autorización por funcionalidad, validación de TOTP antes de firmar, orquestación de llamadas y propagación del contexto (JWT interno firmado) a los microservicios. | Sin base de datos |
 | **ms-usuarios** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway; TOTP y AES-256-GCM con el JDK (`javax.crypto`, sin librerías externas; HU-10) | Autenticación (bcrypt), empresas del usuario con su tipo y funcionalidades, validación TOTP (RFC 6238) con antirreplay y semillas cifradas. (El bloqueo por intentos queda fuera por el recorte de ADR-0001.) | `usuario`, `empresa`, `usuario_empresa`, `funcionalidad`, `usuario_empresa_funcionalidad` |
 | **ms-operaciones** | Spring Boot 3.5, Java 25, Spring Data JPA, Flyway, Spring `RestClient` con timeouts explícitos (connect 1 s, read 2 s; read 3 s para el cargo y la reversa en el core), un plazo total de 3 s por registro, 2 s por lote de firma y 8 s por lote de liberación (más un `statement_timeout` de 1 s por transacción), ShedLock 6.11 con `JdbcTemplateLockProvider` (HU-08) | Núcleo del negocio: registro con validaciones, firma en lote (consulta a poderes), liberación en lote (corte 16:00, cargo, reversa por timeout), anulación, consulta, historial. Job de caducidad a las 23:30 de Chile (HU-08). Pendientes: cargo programado 08:00 (HU-09, fuera de la entrega final) y conciliación de cargos cada 5 min (sin HU en esta entrega). | `operacion`, `firma`, `historial_estado`, `shedlock` |
@@ -696,7 +719,7 @@ AI4Devs-finalproject/
 │       ├── core/                  # auth, interceptores, guards por funcionalidad, layout
 │       ├── shared/                # componentes, pipes (rut, monto), validadores
 │       └── features/
-│           ├── auth/              # login (selección de empresa: HU-02 completa)
+│           ├── auth/              # login (sin selector de empresa: HU-02 mínima)
 │           ├── inicio/            # página tras el login, menú perfilado
 │           ├── registro/
 │           ├── firma/             # HU-04
@@ -735,7 +758,7 @@ AI4Devs-finalproject/
 │       └── src/main/resources/db/{migration,seed}/   # Flyway
 ├── db/init/                       # 01-schemas.sh: schema y usuario por servicio
 ├── scripts/                       # generar-env.sh (variables locales de desarrollo) — ADR-0002
-├── docs/                          # adr/ y specs/ (SDD por HU); la OpenAPI la genera springdoc
+├── docs/                          # adr/, specs/ (SDD por HU) y capturas/ (§1.3); la OpenAPI la genera springdoc
 ├── docker-compose.yml
 ├── docker-compose.dev.yml
 ├── .github/workflows/ci.yml
@@ -1874,7 +1897,7 @@ SesionResponse:
     usuario: { type: object, properties: { id: { type: string, format: uuid }, rut: { type: string }, nombre: { type: string } } }
     empresaActiva:
       type: object
-      description: En la entrega 2, la primera empresa activa del usuario por razón social (HU-02 mínima)
+      description: La primera empresa del usuario por razón social (HU-02 mínima, sin selector)
       properties:
         id: { type: string, format: uuid }
         rut: { type: string }
@@ -1950,7 +1973,7 @@ Requieren sesión, pero no una funcionalidad concreta. Bancos y feriados con ran
 |---|---|---|---|---|
 | TEC-01 | Scaffolds de la arquitectura conectados en docker-compose | Alta | — | ✅ Entrega 2 (PR #15) |
 | HU-01 | Iniciar sesión con RUT y contraseña | Alta | 3 | ✅ Entrega 2 (PR #16) |
-| HU-02 | Seleccionar empresa y ver menú según funcionalidades | Alta | 3 | 🟡 Mínima en la entrega 2: menú perfilado; empresa activa = la primera, sin selector |
+| HU-02 | Seleccionar empresa y ver menú según funcionalidades | Alta | 3 | 🟡 Mínima (entregas 2 y final, decisión de Marco del 2026-12-16): menú perfilado; empresa activa = la primera, sin selector |
 | **HU-03** | **Registrar transferencia de alto valor** | Alta | 8 | ✅ Entrega 2 (PR #19): **funcionalidad de extremo a extremo** |
 | **HU-04** | **Firmar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final (PR #26) |
 | **HU-05** | **Liberar operaciones (individual o lote)** | Alta | 13 | ✅ Entrega final (PR #28): sin el cargo programado de las 08:00 (HU-09) ni el job de conciliación |

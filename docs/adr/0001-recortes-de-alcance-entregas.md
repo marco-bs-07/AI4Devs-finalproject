@@ -38,3 +38,4 @@ HU-08 (caducidad a las 23:30) **sí entra**.
 ## Adenda (2026-12-16): cierre de la entrega final
 - **Recorte 2, resuelto:** HU-09 queda **fuera** de la entrega final (decisión de Marco). Las operaciones liberadas con fecha futura quedan LIBERADA con el cargo `PENDIENTE`. Si llega su fecha de curse sin cargo, la caducidad de las 23:30 (HU-08) las deja en CADUCADA con el detalle `CARGO_NO_EJECUTADO`, así que no quedan liberadas indefinidamente. El evento `CARGO_PROGRAMADO` queda reservado.
 - La conciliación de cargos tampoco se construye (no tenía HU en estas entregas). Una FIRMADA con el cargo `EN_PROCESO` queda así hasta una conciliación futura (riesgo documentado en HU-05 y HU-08).
+- **HU-02 queda mínima también en la final** (decisión de Marco): menú perfilado y la primera empresa por razón social como empresa activa, sin selector ni cambio de empresa. Ya hay 7 HU operativas de punta a punta (HU-03 a HU-08 y HU-10), más que las 3 a 5 que se exigen.
