@@ -54,7 +54,7 @@ El proyecto se ejecuta **solo en local** mediante Docker Compose. Una vez levant
 > Las secciones 2 a 6 describen lo construido. Las desviaciones del diseño original están anotadas en cada sección y en los "Avance" de los tickets.
 
 **Evidencia de funcionamiento:**
-- **Video demostrativo:** *(enlace pendiente)*
+- **Video demostrativo:** [https://youtu.be/JMwyOYUzlmE](https://youtu.be/JMwyOYUzlmE) (registro, firma conjunta con TOTP, liberación con los escenarios del core, consulta, anulación y caducidad)
 - Capturas del portal en la [§1.3](#13-diseño-y-experiencia-de-usuario).
 - Puesta en marcha reproducible desde un clon limpio ([§1.4](#14-instrucciones-de-instalación)), con los usuarios semilla y el E2E.
 
