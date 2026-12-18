@@ -54,7 +54,7 @@ El proyecto se ejecuta **solo en local** mediante Docker Compose. Una vez levant
 > Las secciones 2 a 6 describen lo construido. Las desviaciones del diseño original están anotadas en cada sección y en los "Avance" de los tickets.
 
 **Evidencia de funcionamiento:**
-- **Video demostrativo:** *(enlace pendiente)*
+- **Video demostrativo:** [https://youtu.be/JMwyOYUzlmE](https://youtu.be/JMwyOYUzlmE) (registro, firma conjunta con TOTP, liberación y anulación). Sus pasos están en el [recorrido de la demo](#recorrido-de-la-demo-el-del-video) de la §1.4.
 - Capturas del portal en la [§1.3](#13-diseño-y-experiencia-de-usuario).
 - Puesta en marcha reproducible desde un clon limpio ([§1.4](#14-instrucciones-de-instalación)), con los usuarios semilla y el E2E.
 
@@ -471,6 +471,24 @@ ms-operaciones carga con `local`/`demo` 4 operaciones **FIRMADAS** de Inversione
 | `0011223347` | $25.000.000 | RECHAZADA: el core no confirmó el cargo (timeout de 3 s); se instruye la reversa, sin reintento |
 
 La fecha de curse es la del **día en que se aplica la semilla** si es hábil, o el próximo día hábil (hora de Chile). Los resultados del core solo se ven ese mismo día antes de las 16:00: después aparecen deshabilitadas por el corte, y si la fecha es futura quedan LIBERADAS con cargo programado. **El día de la demo, `docker compose down -v`** regenera la semilla con la fecha del día y restaura los saldos (cada liberación descuenta el monto de la cuenta). Hay que hacerlo también antes de correr el E2E: a las 23:30 de su fecha de curse, la caducidad (HU-08) deja las operaciones de la semilla en CADUCADA. En esta entrega el cargo programado de las 08:00 (HU-09) no se ejecuta y no existe el job de conciliación (ADR-0001).
+
+#### Recorrido de la demo (el del video)
+
+Es el recorrido del [video demostrativo](https://youtu.be/JMwyOYUzlmE). Contraseña de todos: `Austral2026!`.
+
+Antes de empezar:
+- Ejecute `docker compose down -v && docker compose up -d` **un día hábil antes de las 16:00** (hora de Chile), para que la semilla quede con la fecha del día y la liberación haga el cargo inmediato. Después de las 16:00 no se puede registrar ni liberar con fecha de hoy.
+- Use **dos navegadores**, o uno normal y otro en incógnito: cada sesión es una cookie, y así no hay que cerrar sesión a cada paso.
+
+| Paso | Usuario | Opción del menú | Qué hacer | Resultado esperado |
+|---|---|---|---|---|
+| 1 | Ana `12.345.678-5` (delegada) | Registrar | Registrar **dos** transferencias desde la cuenta `****3344`, con fecha de curse **hoy** (p. ej. $120.000.000 a Banco Cordillera). Anote los números | "Operación N° X registrada" (y N° Y) |
+| 2 | Carla `15.975.346-8` (apoderada) | Token virtual → Firmar | Ver la clave dinámica; en Firmar, seleccionar la N° X, "Firmar seleccionadas" e ingresar la clave | **Firma parcial**: falta un integrante del grupo conjunto "Directorio" |
+| 3 | Diego `16.482.937-5` (apoderado) | Token virtual → Firmar | Firmar la misma N° X con su propia clave | **Firmada**, con el grupo "Directorio" completo |
+| 4 | Ana | Liberar | Seleccionar la N° X, "Liberar seleccionadas" y confirmar el diálogo | **Liberada (cargo aplicado)**; baja el saldo de `****3344` |
+| 5 | Ana | Consultar | Abrir el detalle de la N° Y y presionar "Anular operación" → "Anular" | "Operación N° Y anulada"; el historial muestra el evento Anulación |
+
+Ana no puede firmar (es delegada) y Carla sola no completa la firma de la N° X: el monto supera el límite del grupo individual de Bruno y solo lo cubre el grupo conjunto de Carla y Diego. Para ver además los rechazos del core, en el paso 4 seleccione también las 4 operaciones de la semilla de liberación (tabla de arriba). Para la caducidad sin esperar a las 23:30, vea la [§2.4](#24-infraestructura-y-despliegue).
 
 #### Tests
 
